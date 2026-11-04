@@ -60,8 +60,8 @@
 	<string>音声入力機能を使用するためにマイクへのアクセスが必要です。</string>
 	<key>NSCameraUsageDescription</key>
 	<string>フレンドを追加するときに、相手のQRコードを読み取るためにカメラを使います。</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>プロフィール画像の設定やコンテンツの共有のために写真へのアクセスが必要です。</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>シェア画像を写真に保存するときに使います。写真の閲覧はしません。</string>
 	<key>NSUserNotificationsUsageDescription</key>
 	<string>キャラクターが書いた日記や今週のふりかえり、フレンド申請が届いたことをお知らせするために通知を使います。</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
