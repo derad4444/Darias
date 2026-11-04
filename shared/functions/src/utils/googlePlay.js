@@ -2,6 +2,7 @@
 
 const {google} = require('googleapis');
 const {GoogleAuth, Impersonated} = require('google-auth-library');
+const {admin} = require('./firebaseInit');
 
 /** アプリのパッケージ名 */
 const PACKAGE_NAME = process.env.GOOGLE_PLAY_PACKAGE_NAME || 'com.darias.darias';
@@ -47,12 +48,11 @@ async function getAndroidPublisher() {
   return google.androidpublisher({version: 'v3', auth});
 }
 
-/** サブスクリプションの購入情報（purchases.subscriptions.get）を取得する */
-async function getSubscriptionPurchase(purchaseToken, productId) {
+/** サブスクリプションの購入情報（purchases.subscriptionsv2.get）を取得する */
+async function getSubscriptionPurchase(purchaseToken) {
   const androidPublisher = await getAndroidPublisher();
-  const response = await androidPublisher.purchases.subscriptions.get({
+  const response = await androidPublisher.purchases.subscriptionsv2.get({
     packageName: PACKAGE_NAME,
-    subscriptionId: productId,
     token: purchaseToken,
   });
   return response.data;
@@ -69,16 +69,90 @@ async function cancelSubscription(purchaseToken, productId) {
 }
 
 /**
- * 購入情報が今有効か（期限内か）。
- * 自動更新の支払いに失敗した猶予期間中も、Google は期限を延ばして paymentState=0 を返す。
- * Google の指針どおり猶予期間中は使えるままにするため、paymentState では判定しない。
+ * プレミアムとして扱う Google の状態。
+ * CANCELED は「自動更新を止めた」だけで期限までは使えるため、期限内かどうかで判定する。
+ * IN_GRACE_PERIOD（支払い失敗後の猶予期間）は Google の指針どおり使えるままにする。
  */
-function isSubscriptionActive(purchase, now = Date.now()) {
-  return parseInt(purchase.expiryTimeMillis || '0') > now;
+const ACTIVE_STATES = new Set([
+  'SUBSCRIPTION_STATE_ACTIVE',
+  'SUBSCRIPTION_STATE_IN_GRACE_PERIOD',
+  'SUBSCRIPTION_STATE_CANCELED',
+]);
+
+/** 猶予期間中に期限がもう過ぎていた場合に、仮に延ばす長さ（次の通知か日次チェックで正しい値になる） */
+const GRACE_FALLBACK_MILLIS = 24 * 60 * 60 * 1000;
+
+/**
+ * subscriptionsv2 の購入情報を users/{uid}/subscription/current に書く形にする。
+ * @param {object} purchase subscriptionsv2.get の結果
+ * @param {string} purchaseToken 購入トークン
+ * @param {Timestamp} now 現在時刻
+ */
+function toSubscriptionInfo(purchase, purchaseToken, now) {
+  const lineItem = (purchase.lineItems || [])[0] || {};
+  const expiryMillis = lineItem.expiryTime ? Date.parse(lineItem.expiryTime) : 0;
+  const state = purchase.subscriptionState;
+
+  let isActive = ACTIVE_STATES.has(state) && expiryMillis > now.toMillis();
+  let endMillis = expiryMillis;
+  if (state === 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD' && expiryMillis <= now.toMillis()) {
+    // アプリは end_date を過ぎると無料表示にするため、猶予期間中は期限を少し先にしておく
+    isActive = true;
+    endMillis = now.toMillis() + GRACE_FALLBACK_MILLIS;
+  }
+
+  const info = {
+    plan: isActive ? 'premium' : 'free',
+    status: isActive ? 'active' : 'expired',
+    end_date: admin.firestore.Timestamp.fromMillis(endMillis),
+    payment_method: 'google_play',
+    purchase_token: purchaseToken,
+    google_play_state: state || null,
+    auto_renewal: lineItem.autoRenewingPlan?.autoRenewEnabled === true,
+    updated_at: now,
+  };
+  if (lineItem.productId) info.product_id = lineItem.productId;
+  if (purchase.startTime) info.start_date = admin.firestore.Timestamp.fromMillis(Date.parse(purchase.startTime));
+  return info;
+}
+
+/**
+ * 購入トークンを持つサブスクリプション文書を探す。
+ * 再購入・プラン変更では新しいトークンに linkedPurchaseToken（前のトークン）が付くので、そちらでも探す。
+ * @return {Promise<DocumentSnapshot|null>}
+ */
+async function findSubscriptionByToken(db, purchaseToken, linkedPurchaseToken) {
+  for (const token of [purchaseToken, linkedPurchaseToken]) {
+    if (!token) continue;
+    const snapshot = await db.collectionGroup('subscription')
+        .where('purchase_token', '==', token)
+        .limit(1)
+        .get();
+    if (!snapshot.empty) return snapshot.docs[0];
+  }
+  return null;
+}
+
+/**
+ * サブスクリプション文書と users/{uid}.subscriptionStatus を更新する。
+ * 退会済みでユーザー文書がない場合は、サブスクリプション側だけ更新する。
+ */
+async function writeSubscription(subscriptionRef, info) {
+  await subscriptionRef.set(info, {merge: true});
+  const userRef = subscriptionRef.parent.parent;
+  if ((await userRef.get()).exists) {
+    await userRef.update({
+      subscriptionStatus: info.status === 'active' ? 'premium' : 'free',
+      updated_at: info.updated_at,
+    });
+  }
 }
 
 module.exports = {
+  PACKAGE_NAME,
   getSubscriptionPurchase,
   cancelSubscription,
-  isSubscriptionActive,
+  toSubscriptionInfo,
+  findSubscriptionByToken,
+  writeSubscription,
 };

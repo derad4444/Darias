@@ -1,5 +1,6 @@
 const {onCall, onRequest, HttpsError} = require('firebase-functions/v2/https');
 const {onSchedule} = require('firebase-functions/v2/scheduler');
+const {onMessagePublished} = require('firebase-functions/v2/pubsub');
 const {admin: adminInstance} = require('./src/utils/firebaseInit');
 
 const admin = adminInstance;
@@ -186,9 +187,8 @@ async function updateUserSubscription(userId, subscriptionInfo) {
 /**
  * サブスクリプション状態の定期チェック (1日1回実行)
  *
- * 期限を過ぎた active を見つけたら期限切れにする。ただし Google Play は
- * サーバー通知（RTDN）を受けていないため、自動更新されていても end_date が延びない。
- * そこで google_play だけは Google に問い合わせ、更新されていれば end_date を延ばす。
+ * 期限を過ぎた active を見つけたら期限切れにする。サーバー通知（Apple / Google Play RTDN）の取りこぼしに備えた予備。
+ * google_play は期限切れにする前に Google に問い合わせ、自動更新されていれば end_date を延ばす。
  */
 exports.checkSubscriptionStatus = onSchedule(
     {
@@ -215,24 +215,19 @@ exports.checkSubscriptionStatus = onSchedule(
         // 退会済みでユーザー文書がない場合は、サブスクリプション側だけ更新する
         const userExists = (await userRef.get()).exists;
 
-        if (subscription.payment_method === 'google_play' &&
-            subscription.purchase_token && subscription.product_id) {
-          let purchase;
+        if (subscription.payment_method === 'google_play' && subscription.purchase_token) {
+          let info;
           try {
-            purchase = await googlePlay.getSubscriptionPurchase(
-                subscription.purchase_token, subscription.product_id);
+            const purchase = await googlePlay.getSubscriptionPurchase(subscription.purchase_token);
+            info = googlePlay.toSubscriptionInfo(purchase, subscription.purchase_token, now);
           } catch (error) {
             // 問い合わせに失敗したときは期限切れにせず、翌日にもう一度確かめる
             console.error(`checkSubscriptionStatus: Google Play lookup failed path=${doc.ref.path}`, error.message);
             continue;
           }
 
-          if (googlePlay.isSubscriptionActive(purchase, now.toMillis())) {
-            batch.update(doc.ref, {
-              end_date: admin.firestore.Timestamp.fromMillis(parseInt(purchase.expiryTimeMillis)),
-              auto_renewal: purchase.autoRenewing === true,
-              updated_at: now,
-            });
+          if (info.status === 'active') {
+            batch.set(doc.ref, info, {merge: true});
             renewedCount++;
             continue;
           }
@@ -283,31 +278,23 @@ exports.validateGooglePlayReceipt = onCall(
         throw new HttpsError('invalid-argument', 'Purchase token is required');
       }
 
-      if (!productId) {
-        throw new HttpsError('invalid-argument', 'Product ID is required');
-      }
-
       try {
-        const verificationResult = await googlePlay.getSubscriptionPurchase(purchaseToken, productId);
+        const purchase = await googlePlay.getSubscriptionPurchase(purchaseToken);
 
-        console.log('Google Play verification result:', JSON.stringify(verificationResult, null, 2));
+        console.log(`Google Play state: ${purchase.subscriptionState} product=${purchase.lineItems?.[0]?.productId}`);
 
-        const now = Date.now();
-        const expiryTimeMillis = parseInt(verificationResult.expiryTimeMillis || '0');
-        const startTimeMillis = parseInt(verificationResult.startTimeMillis || now.toString());
-        const isActive = googlePlay.isSubscriptionActive(verificationResult, now);
+        // 1つの購入で複数アカウントをプレミアムにできないよう、別のユーザーに紐づいた購入は受け付けない
+        const db = admin.firestore();
+        const existing = await googlePlay.findSubscriptionByToken(db, purchaseToken, null);
+        const existingUserRef = existing?.ref.parent.parent;
+        if (existingUserRef && existingUserRef.id !== userId && (await existingUserRef.get()).exists) {
+          console.warn(`validateGooglePlayReceipt: token already linked to another user (caller=${userId})`);
+          throw new HttpsError('already-exists', 'This purchase is linked to another account');
+        }
 
-        const subscriptionInfo = {
-          plan: isActive ? 'premium' : 'free',
-          status: isActive ? 'active' : 'expired',
-          start_date: admin.firestore.Timestamp.fromMillis(startTimeMillis),
-          end_date: admin.firestore.Timestamp.fromMillis(expiryTimeMillis),
-          payment_method: 'google_play',
-          purchase_token: purchaseToken,
-          product_id: productId,
-          auto_renewal: verificationResult.autoRenewing === true,
-          updated_at: admin.firestore.Timestamp.now(),
-        };
+        const subscriptionInfo = googlePlay.toSubscriptionInfo(
+            purchase, purchaseToken, admin.firestore.Timestamp.now());
+        if (!subscriptionInfo.product_id) subscriptionInfo.product_id = productId;
 
         console.log('Parsed subscription info:', JSON.stringify(subscriptionInfo, null, 2));
 
@@ -481,3 +468,82 @@ exports.appleServerNotification = onRequest(
     },
 );
 
+/**
+ * Google Play のリアルタイム デベロッパー通知（RTDN）を Pub/Sub で受け取り、Firestoreを即座に更新する
+ *
+ * Play Console での設定:
+ *   収益化の設定 → リアルタイム デベロッパー通知 → トピック名 projects/my-character-app/topics/play-rtdn
+ *   （トピックには google-play-developer-notifications@system.gserviceaccount.com のパブリッシャー権限が必要）
+ *
+ * 通知は「何か変わった」という合図としてだけ使い、状態は毎回 subscriptionsv2.get で Google に確かめる。
+ * そのため通知の重複・順番の入れ替わりがあっても結果は変わらない。
+ *   subscriptionNotification     - 購入・更新・解約・猶予期間・保留・期限切れなど → Google に問い合わせて反映
+ *   voidedPurchaseNotification   - 返金・取り消し → 無料に戻す
+ *   testNotification             - Play Console の「テスト通知を送信」→ ログのみ
+ *
+ * 購入トークンの持ち主が見つからないとき（購入の確認より先に通知が届いた等）は何もしない。
+ * 直後の validateGooglePlayReceipt が正しい状態を書き込む。
+ */
+exports.googlePlayNotification = onMessagePublished(
+    {topic: 'play-rtdn', region: 'asia-northeast1', memory: '256MiB', timeoutSeconds: 60},
+    async (event) => {
+      const notification = event.data.message.json;
+      if (!notification || notification.packageName !== googlePlay.PACKAGE_NAME) {
+        console.warn(`googlePlayNotification: ignored package=${notification?.packageName}`);
+        return;
+      }
+
+      if (notification.testNotification) {
+        console.log('googlePlayNotification: test notification received');
+        return;
+      }
+
+      const db = admin.firestore();
+      const now = admin.firestore.Timestamp.now();
+
+      const voided = notification.voidedPurchaseNotification;
+      if (voided) {
+        const doc = await googlePlay.findSubscriptionByToken(db, voided.purchaseToken, null);
+        if (!doc) {
+          console.warn('googlePlayNotification: voided purchase for unknown token');
+          return;
+        }
+        await googlePlay.writeSubscription(doc.ref, {
+          plan: 'free',
+          status: 'expired',
+          auto_renewal: false,
+          google_play_state: 'VOIDED',
+          updated_at: now,
+        });
+        console.log(`googlePlayNotification: voided → free path=${doc.ref.path}`);
+        return;
+      }
+
+      const subscriptionNotification = notification.subscriptionNotification;
+      if (!subscriptionNotification?.purchaseToken) {
+        console.warn('googlePlayNotification: unsupported notification', Object.keys(notification));
+        return;
+      }
+
+      const purchaseToken = subscriptionNotification.purchaseToken;
+      // エラーを投げると Pub/Sub が再送しないため（リトライ未設定）、ここでの失敗はログに残し日次チェックに任せる
+      let purchase;
+      try {
+        purchase = await googlePlay.getSubscriptionPurchase(purchaseToken);
+      } catch (error) {
+        console.error('googlePlayNotification: Google Play lookup failed', error.message);
+        return;
+      }
+
+      const doc = await googlePlay.findSubscriptionByToken(db, purchaseToken, purchase.linkedPurchaseToken);
+      if (!doc) {
+        console.warn(`googlePlayNotification: no user for token type=${subscriptionNotification.notificationType}`);
+        return;
+      }
+
+      const info = googlePlay.toSubscriptionInfo(purchase, purchaseToken, now);
+      await googlePlay.writeSubscription(doc.ref, info);
+      console.log(`googlePlayNotification: type=${subscriptionNotification.notificationType} ` +
+        `state=${purchase.subscriptionState} → ${info.status} path=${doc.ref.path}`);
+    },
+);

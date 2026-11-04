@@ -2,9 +2,9 @@
 
 > DARIAS バックエンドの Cloud Functions 一覧と構成
 
-**最終更新日**: 2026-11-04（`checkSubscriptionStatus` は Google Play の分を Google に問い合わせて自動更新を反映する。Google Play API の認証を `darias-play` へのなりすましに変更（`src/utils/googlePlay.js`）。2026-10-26: `checkSubscriptionStatus` はユーザー文書がない場合にサブスクリプション側だけ更新する。2026-10-10: 性格タイプ統計 `PersonalityStatsMetadata` の集計は運営ダッシュボードの collector が行う。2026-10-08: パスワード再設定メールを送る `sendPasswordResetMail` を追加。2026-10-07: バッジ診断の `startBadgeQuestion` を追加。`classifyAndExtract` を分類だけにし、`generateCharacterReply` の採点と `badge` を追記。`answerAppQuestion` のアプリガイドを現在の画面・バッジ診断に合わせた）
+**最終更新日**: 2026-11-04（Google Play の通知（RTDN）を受ける `googlePlayNotification`（Pub/Sub）を追加。Google Play API を `subscriptionsv2` に変更。`checkSubscriptionStatus` は Google Play の分を Google に問い合わせて自動更新を反映する。Google Play API の認証を `darias-play` へのなりすましに変更（`src/utils/googlePlay.js`）。2026-10-26: `checkSubscriptionStatus` はユーザー文書がない場合にサブスクリプション側だけ更新する。2026-10-10: 性格タイプ統計 `PersonalityStatsMetadata` の集計は運営ダッシュボードの collector が行う。2026-10-08: パスワード再設定メールを送る `sendPasswordResetMail` を追加。2026-10-07: バッジ診断の `startBadgeQuestion` を追加。`classifyAndExtract` を分類だけにし、`generateCharacterReply` の採点と `badge` を追記。`answerAppQuestion` のアプリガイドを現在の画面・バッジ診断に合わせた）
 **ランタイム**: Node.js 22
-**関数数**: 28
+**関数数**: 29
 
 ---
 
@@ -308,6 +308,7 @@
 - **リージョン**: 未指定（v1 デフォルト）
 - **secrets**: なし（Google Play API は `src/utils/googlePlay.js` 経由。`darias-play` サービスアカウントになりすます）
 - **入力**: `receiptData`（購入トークン。`purchaseToken` でも可）・`productId`
+- **検証**: `purchases.subscriptionsv2.get` で状態を取得。同じ購入トークンが別の（存在する）ユーザーに紐づいていたら `already-exists` で拒否する（1つの購入で複数アカウントをプレミアムにさせない）
 
 #### 10. `diagnoseCompatibility`
 - **ソース**: `const/diagnoseCompatibility.js`
@@ -684,7 +685,7 @@ Cloud Scheduler による定期実行バッチ。
 - **リージョン**: 未指定（v1 デフォルト）
 - **secrets**: なし
 - **クエリ**: `collectionGroup('subscription').where('status','==','active').where('end_date','<', now)` — 期限切れのもののみ取得（有効期間中は読み取らない）。コレクショングループの複合インデックス（`subscription`: `status` 昇順 + `end_date` 昇順、`firestore.indexes.json`）が必要
-- **Google Play の分**: `payment_method == 'google_play'` で `purchase_token`・`product_id` があるものは `purchases.subscriptions.get` で問い合わせる。`expiryTimeMillis` が今より後（自動更新済み・猶予期間中を含む）なら `end_date`・`auto_renewal` を更新して active のままにする。問い合わせに失敗したものは何も変えず翌日に再確認する
+- **Google Play の分**: `payment_method == 'google_play'` で `purchase_token` があるものは `purchases.subscriptionsv2.get` で問い合わせ、まだ有効（自動更新済み・猶予期間中など）なら Google の状態で上書きして active のままにする。問い合わせに失敗したものは何も変えず翌日に再確認する。RTDN（`googlePlayNotification`）の取りこぼしに備えた予備
 - **更新内容**: 上記以外（期限切れ）は、サブスクリプションを `status: expired`・`plan: free` にし、`users/{userId}.subscriptionStatus` を `free` にする。退会済みでユーザー文書がない場合はサブスクリプション側だけ更新する
 
 ---
@@ -769,6 +770,27 @@ REST API として直接アクセス可能。
 - **リソース**: memory `128MiB` / timeout `60秒`
 - **リージョン**: `asia-northeast1`
 - **その他**: `minInstances: 0`, `maxInstances: 1`
+
+---
+
+### Pub/Sub Triggers (`onMessagePublished`) - 1 関数
+
+#### 29. `googlePlayNotification`
+- **ソース**: `validateReceipt.js`（共通処理は `src/utils/googlePlay.js`）
+- **API バージョン**: v2 (`firebase-functions/v2/pubsub`)
+- **概要**: Google Play のリアルタイム デベロッパー通知（RTDN）を受け取り、`subscription/current` を即座に更新する。iOS の `appleServerNotification` の Android 版
+- **トピック**: `projects/my-character-app/topics/play-rtdn`（`google-play-developer-notifications@system.gserviceaccount.com` にパブリッシャー権限。Play Console の「収益化の設定 → リアルタイム デベロッパー通知」に登録）
+- **リソース**: memory `256MiB` / timeout `60秒`
+- **リージョン**: `asia-northeast1`
+- **処理**: 通知は合図としてだけ使い、状態は毎回 `purchases.subscriptionsv2.get` で確かめる（重複・順番の入れ替わりに強い）
+
+| 通知 | 処理 |
+|------|------|
+| `subscriptionNotification` | 購入トークン（見つからなければ `linkedPurchaseToken`）で持ち主を探し、Google の状態を書き込む。状態の対応はサブスクリプション仕様書を参照 |
+| `voidedPurchaseNotification` | 返金・取り消し。`status: expired`・`plan: free`・`google_play_state: VOIDED` |
+| `testNotification` | ログのみ |
+
+- 他アプリ宛て（`packageName` 不一致）は無視する。持ち主が見つからない・Google への問い合わせに失敗したときは何もしない（エラーを投げない＝再送なし。日次の `checkSubscriptionStatus` が予備）
 
 ---
 

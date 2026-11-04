@@ -68,6 +68,11 @@ Object.defineProperty(exports, "validateGooglePlayReceipt", {
   enumerable: true,
 });
 
+Object.defineProperty(exports, "googlePlayNotification", {
+  get: () => require("./validateReceipt").googlePlayNotification,
+  enumerable: true,
+});
+
 Object.defineProperty(exports, "appleServerNotification", {
   get: () => require("./validateReceipt").appleServerNotification,
   enumerable: true,
