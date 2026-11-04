@@ -3,6 +3,7 @@ const OpenAI = require("openai");
 const admin = require("firebase-admin");
 const {OPENAI_API_KEY} = require("../src/config/config");
 const {OPTIMIZED_PROMPTS} = require("../src/prompts/templates");
+const {isPremiumUser} = require("../src/utils/subscription");
 const {getDream} = require("../src/utils/dreamStore");
 const {buildTraitReferenceBlock, DIARY_TRAIT_KEYS} = require("../src/utils/characterTraits");
 const {
@@ -44,22 +45,8 @@ async function generateDiary(characterId, userId) {
   // 夢は本人限定の dream/current から取得（未移行ユーザーは details.dream にフォールバック）
   const dream = await getDream(userId, characterId, charData);
 
-  // ユーザーのサブスクリプション状態を取得
-  let isPremium = false;
-  try {
-    const userSnap = await db.collection("users").doc(userId).get();
-    if (userSnap.exists) {
-      const userData = userSnap.data();
-      if (userData.subscription && userData.subscription.status === "premium") {
-        const expiresAt = userData.subscription.expires_at;
-        if (!expiresAt || expiresAt.toDate() > new Date()) {
-          isPremium = true;
-        }
-      }
-    }
-  } catch (error) {
-    console.warn("Failed to check subscription status, using free tier:", error);
-  }
+  // ユーザーのサブスクリプション状態を取得（有料ユーザーは最新モデル）
+  const isPremium = await isPremiumUser(userId);
 
   // 日本時間の日付文字列（YYYY-MM-DD）。
   // dailyMissions のドキュメントIDと、日記の created_date に使う。

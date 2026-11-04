@@ -4,7 +4,6 @@ import 'package:cloud_functions/cloud_functions.dart';
 import '../../data/datasources/remote/chat_datasource.dart';
 import '../../data/models/post_model.dart';
 import 'auth_provider.dart';
-import 'subscription_provider.dart';
 
 /// 会議後フォローアップの結論を一時保持するプロバイダー（案1）
 final meetingFollowupConclusionProvider = StateProvider<String?>((ref) => null);
@@ -71,7 +70,6 @@ class ChatController extends StateNotifier<AsyncValue<void>> {
         userId: userId,
         characterId: characterId,
         message: message,
-        isPremium: _ref.read(effectiveIsPremiumProvider),
         phase: phase,
         openerContext: openerContext,
       );

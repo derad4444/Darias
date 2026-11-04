@@ -5,7 +5,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../models/subscription_model.dart';
 
-/// サブスクリプション関連のFirestore操作を行うデータソース
+/// サブスクリプション関連のFirestore操作を行うデータソース（読み取り専用）
+///
+/// subscription/current はサーバー（レシート検証・ストアの通知）だけが書く。firestore.rules で本人の書き込みは禁止
 class SubscriptionDatasource {
   final FirebaseFirestore _firestore;
   final FirebaseAuth _auth;
@@ -65,75 +67,5 @@ class SubscriptionDatasource {
       print('❌ SubscriptionDatasource: Stream error - $error');
       return SubscriptionModel.free();
     });
-  }
-
-  /// サブスクリプション状態を更新（購入成功時に呼ばれる）
-  Future<void> updateSubscription({
-    required bool isPremium,
-    required PaymentMethod paymentMethod,
-    DateTime? endDate,
-    bool autoRenewal = true,
-  }) async {
-    final ref = _subscriptionRef;
-    if (ref == null) {
-      print('⚠️ SubscriptionDatasource: No authenticated user');
-      return;
-    }
-
-    try {
-      final data = <String, dynamic>{
-        'plan': isPremium ? 'premium' : 'free',
-        'status': isPremium ? 'active' : 'free',
-        'payment_method': paymentMethod.toFirestoreValue(),
-        'auto_renewal': autoRenewal,
-        'updated_at': Timestamp.now(),
-      };
-
-      if (endDate != null) {
-        data['end_date'] = Timestamp.fromDate(endDate);
-      } else {
-        data['end_date'] = null;
-      }
-
-      await ref.set(data, SetOptions(merge: true));
-      print('✅ SubscriptionDatasource: Updated subscription - isPremium: $isPremium');
-    } catch (e) {
-      print('❌ SubscriptionDatasource: Failed to update subscription - $e');
-      rethrow;
-    }
-  }
-
-  /// サブスクリプションをフリーに戻す（返金時など）
-  Future<void> resetToFree() async {
-    final ref = _subscriptionRef;
-    if (ref == null) return;
-
-    try {
-      await ref.set({
-        'plan': 'free',
-        'status': 'free',
-        'auto_renewal': false,
-        'end_date': null,
-        'updated_at': Timestamp.now(),
-      }, SetOptions(merge: true));
-      print('✅ SubscriptionDatasource: Reset to free');
-    } catch (e) {
-      print('❌ SubscriptionDatasource: Failed to reset to free - $e');
-      rethrow;
-    }
-  }
-
-  /// 手動オーバーライドフラグを確認（テスト用）
-  Future<bool> hasManualOverride() async {
-    final ref = _subscriptionRef;
-    if (ref == null) return false;
-
-    try {
-      final doc = await ref.get();
-      if (!doc.exists || doc.data() == null) return false;
-      return doc.data()!['manual_override'] as bool? ?? false;
-    } catch (e) {
-      return false;
-    }
   }
 }

@@ -5,6 +5,7 @@ const {getFirestore} = require("../utils/firebaseInit");
 const {getOpenAIClient, safeOpenAICall} = require("../clients/openai");
 const {OPENAI_API_KEY} = require("../config/config");
 const {getDream, sanitizeDream} = require("../utils/dreamStore");
+const {isPremiumUser} = require("../utils/subscription");
 const {traitLines, MEETING_TRAIT_KEYS} = require("../utils/characterTraits");
 const {Logger} = require("../utils/logger");
 const {
@@ -98,7 +99,7 @@ exports.generateOrReuseMeeting = onCall(
         logger.info("Meeting generation started", {userId, characterId});
 
         // 2. 利用制限チェック
-        const isPremium = await checkPremiumStatus(userId);
+        const isPremium = await isPremiumUser(userId);
 
         if (!isPremium) {
           // 無料ユーザー: 生涯1回制限
@@ -284,64 +285,6 @@ exports.generateOrReuseMeeting = onCall(
       }
     },
 );
-
-/**
- * プレミアムステータスをチェック
- * @param {string} userId - ユーザーID
- * @return {Promise<boolean>} - プレミアムかどうか
- */
-async function checkPremiumStatus(userId) {
-  try {
-    // 新しいサブスクリプション構造をチェック
-    const subscriptionDoc = await db
-        .collection("users")
-        .doc(userId)
-        .collection("subscription")
-        .doc("current")
-        .get();
-
-    if (!subscriptionDoc.exists) {
-      logger.info("No subscription document found for user", {userId});
-      return false;
-    }
-
-    const subscriptionData = subscriptionDoc.data();
-    const status = subscriptionData.status;
-    const plan = subscriptionData.plan;
-
-    logger.info("Checking premium status", {
-      userId,
-      status,
-      plan,
-      hasEndDate: !!subscriptionData.end_date,
-    });
-
-    // statusがactiveまたはplanがpremiumの場合
-    if (status === "active" || plan === "premium") {
-      // 有効期限をチェック
-      if (subscriptionData.end_date) {
-        const endDate = subscriptionData.end_date.toDate();
-        const isValid = new Date() < endDate;
-        logger.info("Premium subscription with end date", {
-          userId,
-          endDate,
-          isValid,
-        });
-        return isValid;
-      }
-
-      // end_dateがnullの場合は無期限premium
-      logger.info("Premium subscription without end date (lifetime)", {userId});
-      return true;
-    }
-
-    logger.info("User is not premium", {userId, status, plan});
-    return false;
-  } catch (error) {
-    logger.error("Premium check failed", {error: error.message});
-    return false;
-  }
-}
 
 /**
  * プレミアムユーザーの今月の会議利用回数を取得

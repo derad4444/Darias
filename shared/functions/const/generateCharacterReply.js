@@ -8,6 +8,7 @@ const {getDream} = require("../src/utils/dreamStore");
 const {buildTraitReferenceBlock, CHAT_TRAIT_KEYS} = require("../src/utils/characterTraits");
 const {getMemory, formatMemoriesForPrompt} = require("../src/utils/memoryStore");
 const {handleAnswer} = require("../src/personality/badgeStore");
+const {isPremiumUser} = require("../src/utils/subscription");
 
 // 感情判定関数
 async function detectEmotion(openai, messageText) {
@@ -173,7 +174,7 @@ exports.generateCharacterReply = onCall(
         throw new HttpsError("permission-denied", "ユーザーIDが一致しません");
       }
       try {
-        const {characterId, userMessage, userId, isPremium, chatHistory, meetingContext, openerContext, phase = 1} = data;
+        const {characterId, userMessage, userId, chatHistory, meetingContext, openerContext, phase = 1} = data;
         console.log(`🔍 generateCharacterReply called: userId=${userId} characterId=${characterId} phase=${phase} msg="${userMessage?.substring(0,30)}"`);
         if (!characterId || !userMessage || !userId) {
           console.error(`❌ Missing params: characterId=${characterId} userId=${userId} userMessage=${userMessage}`);
@@ -280,7 +281,9 @@ exports.generateCharacterReply = onCall(
             big5, gender, dreamText, userMessage, meetingContext, axisTraitsOverride, phase, openerContext,
             memoryContext || null, traitContext || null, badgeContext);
 
-        // サブスクリプション状態に基づくモデル選択（有料ユーザーは最新モデル）
+        // サブスクリプション状態に基づくモデル選択（有料ユーザーは最新モデル）。
+        // アプリから送られる isPremium は改ざんできるため使わず、サーバーで判定する
+        const isPremium = await isPremiumUser(userId);
         const model = isPremium ? "gpt-4o-2024-11-20" : "gpt-4o-mini";
 
         // 会話履歴を含むメッセージ配列を構築

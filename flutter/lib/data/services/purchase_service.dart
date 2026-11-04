@@ -5,14 +5,12 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 
 import '../../../core/constants/app_constants.dart';
-import '../datasources/remote/subscription_datasource.dart';
 import '../models/subscription_model.dart';
 import 'analytics_service.dart';
 
 /// アプリ内課金を管理するサービス
 class PurchaseService {
   final InAppPurchase _inAppPurchase;
-  final SubscriptionDatasource _datasource;
   final FirebaseFunctions _functions;
 
   // 商品ID（AppConstantsと一致させること）
@@ -33,10 +31,8 @@ class PurchaseService {
 
   PurchaseService({
     InAppPurchase? inAppPurchase,
-    SubscriptionDatasource? datasource,
     FirebaseFunctions? functions,
   })  : _inAppPurchase = inAppPurchase ?? InAppPurchase.instance,
-        _datasource = datasource ?? SubscriptionDatasource(),
         _functions = functions ?? FirebaseFunctions.instanceFor(region: 'asia-northeast1');
 
   /// 利用可能かどうか
@@ -254,54 +250,39 @@ class PurchaseService {
   }
 
   /// 購入成功時の処理
+  ///
+  /// プレミアムの状態（users/{uid}/subscription/current）はサーバーのレシート検証だけが書く
+  /// （firestore.rules で本人の書き込みは禁止）。検証に失敗したときはプレミアムにせず、
+  /// 「購入を復元」での再検証を案内する。課金自体はストア側で成立しているため、
+  /// 復元するか、ストアの通知（appleServerNotification / googlePlayNotification）で後から反映される。
   Future<void> _handleSuccessfulPurchase(PurchaseDetails purchase) async {
     print('🛒 PurchaseService: Processing successful purchase...');
 
     try {
-      final paymentMethod = Platform.isIOS
-          ? PaymentMethod.appStore
-          : PaymentMethod.googlePlay;
-
-      // レシート検証を先に実行（Cloud FunctionがFirestoreをend_date含め正確に更新）
-      bool receiptValidated = false;
-      try {
-        print('🛒 PurchaseService: Validating receipt...');
-        final functionName = Platform.isIOS
-            ? 'validateAppStoreReceipt'
-            : 'validateGooglePlayReceipt';
-        final callable = _functions.httpsCallable(functionName);
-        final result = await callable.call({
-          'receiptData': purchase.verificationData.serverVerificationData,
-          'transactionId': purchase.purchaseID,
-          'productId': purchase.productID,
-        });
-        final data = result.data as Map<String, dynamic>?;
-        if (data?['success'] == true) {
-          print('✅ PurchaseService: Receipt validated');
-          receiptValidated = true;
-        } else {
-          print('⚠️ PurchaseService: Receipt validation returned: $data');
-        }
-      } catch (e) {
-        print('⚠️ PurchaseService: Receipt validation failed - $e');
+      print('🛒 PurchaseService: Validating receipt...');
+      final functionName = Platform.isIOS
+          ? 'validateAppStoreReceipt'
+          : 'validateGooglePlayReceipt';
+      final callable = _functions.httpsCallable(functionName);
+      final result = await callable.call({
+        'receiptData': purchase.verificationData.serverVerificationData,
+        'transactionId': purchase.purchaseID,
+        'productId': purchase.productID,
+      });
+      final data = result.data as Map<String, dynamic>?;
+      if (data?['success'] == true) {
+        print('✅ PurchaseService: Receipt validated');
+        onPurchaseSuccess?.call();
+        return;
       }
-
-      // レシート検証が失敗した場合のみローカルでFirestoreをフォールバック更新
-      // （end_dateなしのため、checkSubscriptionStatusによる自動期限切れ処理は機能しない）
-      if (!receiptValidated) {
-        await _datasource.updateSubscription(
-          isPremium: true,
-          paymentMethod: paymentMethod,
-          autoRenewal: true,
-        );
-      }
-
-      onPurchaseSuccess?.call();
-      print('✅ PurchaseService: Purchase processed successfully');
+      print('⚠️ PurchaseService: Receipt validation returned: $data');
     } catch (e) {
-      print('❌ PurchaseService: Failed to process purchase - $e');
-      onError?.call('購入の処理に失敗しました');
+      print('⚠️ PurchaseService: Receipt validation failed - $e');
     }
+
+    onError?.call(
+      '購入の確認に失敗しました。しばらくしてから「購入を復元」を押してください',
+    );
   }
 
   /// プレミアムかどうかをチェック（ローカル）

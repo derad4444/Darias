@@ -2,7 +2,7 @@
 
 > DARIAS バックエンドの Cloud Functions 一覧と構成
 
-**最終更新日**: 2026-11-04（Google Play の通知（RTDN）を受ける `googlePlayNotification`（Pub/Sub）を追加。Google Play API を `subscriptionsv2` に変更。`checkSubscriptionStatus` は Google Play の分を Google に問い合わせて自動更新を反映する。Google Play API の認証を `darias-play` へのなりすましに変更（`src/utils/googlePlay.js`）。2026-10-26: `checkSubscriptionStatus` はユーザー文書がない場合にサブスクリプション側だけ更新する。2026-10-10: 性格タイプ統計 `PersonalityStatsMetadata` の集計は運営ダッシュボードの collector が行う。2026-10-08: パスワード再設定メールを送る `sendPasswordResetMail` を追加。2026-10-07: バッジ診断の `startBadgeQuestion` を追加。`classifyAndExtract` を分類だけにし、`generateCharacterReply` の採点と `badge` を追記。`answerAppQuestion` のアプリガイドを現在の画面・バッジ診断に合わせた）
+**最終更新日**: 2026-11-04（`generateCharacterReply`・`generateDiary`・`generateSixPersonMeeting` のプレミアム判定をサーバーの `isPremiumUser`（`src/utils/subscription.js`）に一本化し、アプリから送られる `isPremium` を使わないようにした。Google Play の通知（RTDN）を受ける `googlePlayNotification`（Pub/Sub）を追加。Google Play API を `subscriptionsv2` に変更。`checkSubscriptionStatus` は Google Play の分を Google に問い合わせて自動更新を反映する。Google Play API の認証を `darias-play` へのなりすましに変更（`src/utils/googlePlay.js`）。2026-10-26: `checkSubscriptionStatus` はユーザー文書がない場合にサブスクリプション側だけ更新する。2026-10-10: 性格タイプ統計 `PersonalityStatsMetadata` の集計は運営ダッシュボードの collector が行う。2026-10-08: パスワード再設定メールを送る `sendPasswordResetMail` を追加。2026-10-07: バッジ診断の `startBadgeQuestion` を追加。`classifyAndExtract` を分類だけにし、`generateCharacterReply` の採点と `badge` を追記。`answerAppQuestion` のアプリガイドを現在の画面・バッジ診断に合わせた）
 **ランタイム**: Node.js 22
 **関数数**: 29
 
@@ -86,7 +86,7 @@
 | `characterId` | `string` | キャラクターID |
 | `userMessage` | `string` | ユーザーのメッセージ（400文字まで処理。超える場合も文の途中では切らず、直前の `。！？` までで打ち切る） |
 | `userId` | `string` | Firebase Auth UID |
-| `isPremium` | `boolean` | プレミアムユーザーフラグ |
+| （`isPremium`） | — | 送られても使わない。モデル選択はサーバーが `isPremiumUser(userId)`（`subscription/current`）で判定する |
 | `chatHistory` | `array<{userMessage, aiResponse}>` | 直近2件の会話履歴 |
 | `meetingContext` | `string` (optional) | 直近30日以内の会議結論（`"相談:xxx / 結論:yyy"` 形式）。チャットの文脈として使用 [Case 4] |
 

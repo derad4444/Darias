@@ -15,8 +15,7 @@ final subscriptionDatasourceProvider = Provider<SubscriptionDatasource>((ref) {
 
 /// PurchaseServiceのプロバイダー
 final purchaseServiceProvider = Provider<PurchaseService>((ref) {
-  final datasource = ref.watch(subscriptionDatasourceProvider);
-  return PurchaseService(datasource: datasource);
+  return PurchaseService();
 });
 
 /// サブスクリプション状態のストリームプロバイダー

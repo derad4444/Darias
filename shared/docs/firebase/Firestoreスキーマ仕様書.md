@@ -2,7 +2,7 @@
 
 > このドキュメントはFirestoreデータベースの完全なコレクション構造とフィールド定義を示しています。
 
-**最終更新日**: 2026-11-04（`subscription/current` に `google_play_state` を追加し、`purchase_token`・`transaction_id`・`original_transaction_id` にコレクショングループの索引を追加。2026-10-27: `contacts` にAIの内容の報告を追加。2026-10-10: 運営ダッシュボードの `admin_metrics` を追加。2026-10-07: 性格の判定をバッジ診断に合わせ、`personalityBadges/current` を追加。`growthStage`・軸スコア・性格履歴・`personalityMeta` の記述と rules を更新）
+**最終更新日**: 2026-11-04（`subscription/**` と `users.subscriptionStatus` を本人が書けないようにした。`subscription/current` に `google_play_state` を追加し、`purchase_token`・`transaction_id`・`original_transaction_id` にコレクショングループの索引を追加。2026-10-27: `contacts` にAIの内容の報告を追加。2026-10-10: 運営ダッシュボードの `admin_metrics` を追加。2026-10-07: 性格の判定をバッジ診断に合わせ、`personalityBadges/current` を追加。`growthStage`・軸スコア・性格履歴・`personalityMeta` の記述と rules を更新）
 **トップレベルコレクション**: 12
 
 ---
@@ -35,7 +35,7 @@
 - **emailSent**: `boolean` - 登録確認メール送信済みフラグ
 - **emailMessageId**: `string` - 送信メールID
 - **emailSentAt**: `timestamp` - メール送信日時
-- **subscriptionStatus**: `string` - サブスクリプション状態 (`"premium"` / `"free"`)。`subscription/current` と同期。Cloud Functions・iOS PurchaseManager が書き込み
+- **subscriptionStatus**: `string` - サブスクリプション状態 (`"premium"` / `"free"`)。`subscription/current` と同期。Cloud Functions だけが書き込む（`firestore.rules` で本人は変更不可。新規作成時は無しか `free` のみ）
 - **hasCompletedOnboarding**: `boolean` - キャラクター作成完了フラグ（アカウント登録時の初期セットアップ完了を示す。オンボーディングスライドの表示制御には使用しない）
 - **hasSeenOnboardingSlides**: `boolean` - オンボーディングスライド視聴済みフラグ。`false` またはフィールドなしの場合、次回ログイン時にスライドを表示する。スキップ or 「始める！」ボタン押下時に `true` へ更新
 - **characterGender**: `string` - キャラクター性別
@@ -566,7 +566,7 @@ Android（`validateGooglePlayReceipt`）のみ書き込むフィールド:
 - **purchase_token**: `string` - Google Play の購入トークン（Play Developer API での再検証・RTDN の持ち主探しに使用）
 - **google_play_state**: `string` - Google の `subscriptionState`（例 `SUBSCRIPTION_STATE_ACTIVE`）。返金・取り消しは `VOIDED`。`validateGooglePlayReceipt`・`googlePlayNotification`・`checkSubscriptionStatus` が書き込む
 
-> レシート検証（`shared/functions/validateReceipt.js`）を経由せずクライアントがフォールバック更新した場合は、`end_date` を含む上記の一部が書き込まれない。詳細は [サブスクリプション仕様書](../architecture/サブスクリプション仕様書.md) を参照。
+> 書き込みはサーバー（レシート検証・`appleServerNotification`・`googlePlayNotification`・`checkSubscriptionStatus`）だけ。`firestore.rules` で本人は読み取りだけ（作成・更新・削除は不可）。運営が手動で付与したアカウントは `end_date` がなく、無期限のプレミアムとして扱われる。詳細は [サブスクリプション仕様書](../architecture/サブスクリプション仕様書.md) を参照。
 
 **インデックス:**
 - コレクショングループ `subscription`: `status` (ASC) + `end_date` (ASC)（`checkSubscriptionStatus` が期限切れの有効なサブスクを探す）

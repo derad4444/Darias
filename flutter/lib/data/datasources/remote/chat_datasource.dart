@@ -112,13 +112,11 @@ class ChatDatasource {
     required String userId,
     required String characterId,
     required String message,
-    required bool isPremium,
   }) async {
     final result = await sendMessageWithScheduleDetection(
       userId: userId,
       characterId: characterId,
       message: message,
-      isPremium: isPremium,
     );
     return result.reply;
   }
@@ -129,7 +127,6 @@ class ChatDatasource {
     required String userId,
     required String characterId,
     required String message,
-    required bool isPremium,
     int phase = 1,
     String? openerContext,
   }) async {
@@ -169,7 +166,7 @@ class ChatDatasource {
       'characterId': characterId,
       'userMessage': trimmed,
       'userId': userId,
-      'isPremium': isPremium,
+      // プレミアムかどうか（AIのモデル選択）はサーバーが subscription/current から判定する
       'chatHistory': chatHistory,
       'phase': phase,
     };

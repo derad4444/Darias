@@ -15,8 +15,14 @@ service cloud.firestore {
       allow get: if request.auth != null;
       allow list: if false;
 
-      // ユーザー自身は書き込み可能
-      allow write: if request.auth != null && request.auth.uid == userId;
+      // ユーザー自身は書き込み可能。ただし subscriptionStatus（プレミアムかどうか）は
+      // サーバー（レシート検証・ストアの通知）だけが書く。本人が書けると誰でもプレミアムになれてしまう
+      allow create: if request.auth != null && request.auth.uid == userId
+                    && (!('subscriptionStatus' in request.resource.data)
+                        || request.resource.data.subscriptionStatus == 'free');
+      allow update: if request.auth != null && request.auth.uid == userId
+                    && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscriptionStatus']);
+      allow delete: if request.auth != null && request.auth.uid == userId;
 
       // キャラクター詳細（フレンドのアバター表示用）- 単体取得のみ許可
       // 夢はユーザーが自由入力できるため、ここではなく本人限定の
@@ -28,11 +34,15 @@ service cloud.firestore {
 
       // ユーザーのサブコレクション（予定、日記、夢など）はユーザー自身のみ
       // personalityBadges（バッジ診断の回答と点数）は、本人も読み取りと削除（性格のリセット）だけ。
-      // 点数で性格が決まるため、作成・更新は Cloud Function（Admin SDK）だけにする
+      // 点数で性格が決まるため、作成・更新は Cloud Function（Admin SDK）だけにする。
+      // subscription（課金状態）は本人も読み取りだけ。書き込みはレシート検証・ストアの通知（Admin SDK）だけ
       match /{collection}/{rest=**} {
-        allow read, delete: if request.auth != null && request.auth.uid == userId;
+        allow read: if request.auth != null && request.auth.uid == userId;
+        allow delete: if request.auth != null && request.auth.uid == userId
+                      && collection != 'subscription';
         allow create, update: if request.auth != null && request.auth.uid == userId
-                              && collection != 'personalityBadges';
+                              && collection != 'personalityBadges'
+                              && collection != 'subscription';
       }
     }
 
