@@ -2,7 +2,7 @@
 
 > DARIAS バックエンドの Cloud Functions 一覧と構成
 
-**最終更新日**: 2026-10-26（`checkSubscriptionStatus` はユーザー文書がない場合にサブスクリプション側だけ更新する。2026-10-10: 性格タイプ統計 `PersonalityStatsMetadata` の集計は運営ダッシュボードの collector が行う。2026-10-08: パスワード再設定メールを送る `sendPasswordResetMail` を追加。2026-10-07: バッジ診断の `startBadgeQuestion` を追加。`classifyAndExtract` を分類だけにし、`generateCharacterReply` の採点と `badge` を追記。`answerAppQuestion` のアプリガイドを現在の画面・バッジ診断に合わせた）
+**最終更新日**: 2026-11-04（`checkSubscriptionStatus` は Google Play の分を Google に問い合わせて自動更新を反映する。Google Play API の認証を `darias-play` へのなりすましに変更（`src/utils/googlePlay.js`）。2026-10-26: `checkSubscriptionStatus` はユーザー文書がない場合にサブスクリプション側だけ更新する。2026-10-10: 性格タイプ統計 `PersonalityStatsMetadata` の集計は運営ダッシュボードの collector が行う。2026-10-08: パスワード再設定メールを送る `sendPasswordResetMail` を追加。2026-10-07: バッジ診断の `startBadgeQuestion` を追加。`classifyAndExtract` を分類だけにし、`generateCharacterReply` の採点と `badge` を追記。`answerAppQuestion` のアプリガイドを現在の画面・バッジ診断に合わせた）
 **ランタイム**: Node.js 22
 **関数数**: 28
 
@@ -306,7 +306,8 @@
 - **概要**: Google Play レシート検証 → サブスクリプション更新
 - **リソース**: 未指定（v1 デフォルト）
 - **リージョン**: 未指定（v1 デフォルト）
-- **secrets**: なし（`process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_KEY`、`process.env.GOOGLE_PLAY_PACKAGE_NAME` を実行時に参照）
+- **secrets**: なし（Google Play API は `src/utils/googlePlay.js` 経由。`darias-play` サービスアカウントになりすます）
+- **入力**: `receiptData`（購入トークン。`purchaseToken` でも可）・`productId`
 
 #### 10. `diagnoseCompatibility`
 - **ソース**: `const/diagnoseCompatibility.js`
@@ -571,7 +572,7 @@
 - **概要**: アカウント削除処理。①サブスクリプション情報を取得、②Google Play のアクティブなサブスクリプションをキャンセル、③フレンド参照のクリーンアップ、④Firestore の全サブコレクションを再帰削除する。App Store のサブスクリプションはサーバー側でキャンセル不可のためユーザーに手動キャンセルを案内する
 - **リソース**: memory `256MiB` / timeout `60秒`
 - **リージョン**: `asia-northeast1`
-- **secrets**: なし（`process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_KEY` を参照）
+- **secrets**: なし（解約は `src/utils/googlePlay.js` の `cancelSubscription`）
 
 **処理フロー:**
 1. サブスクリプション情報を取得・Google Play のアクティブなサブスクリプションをキャンセル
@@ -677,13 +678,14 @@ Cloud Scheduler による定期実行バッチ。
 #### 12. `checkSubscriptionStatus`
 - **ソース**: `validateReceipt.js`
 - **API バージョン**: **v1** (`firebase-functions` — `functions.scheduler.onSchedule`)
-- **概要**: 期限切れサブスクリプションを検出し free に更新（`appleServerNotification` のバックアップ）
+- **概要**: 期限切れサブスクリプションを検出し free に更新（iOS は `appleServerNotification` のバックアップ。Android はサーバー通知がないため、ここで自動更新を反映する）
 - **スケジュール**: `0 0 * * *` (毎日 00:00 JST)
 - **リソース**: 未指定（v1 デフォルト）
 - **リージョン**: 未指定（v1 デフォルト）
 - **secrets**: なし
 - **クエリ**: `collectionGroup('subscription').where('status','==','active').where('end_date','<', now)` — 期限切れのもののみ取得（有効期間中は読み取らない）。コレクショングループの複合インデックス（`subscription`: `status` 昇順 + `end_date` 昇順、`firestore.indexes.json`）が必要
-- **更新内容**: サブスクリプションを `status: expired`・`plan: free` にし、`users/{userId}.subscriptionStatus` を `free` にする。退会済みでユーザー文書がない場合はサブスクリプション側だけ更新する
+- **Google Play の分**: `payment_method == 'google_play'` で `purchase_token`・`product_id` があるものは `purchases.subscriptions.get` で問い合わせる。`expiryTimeMillis` が今より後（自動更新済み・猶予期間中を含む）なら `end_date`・`auto_renewal` を更新して active のままにする。問い合わせに失敗したものは何も変えず翌日に再確認する
+- **更新内容**: 上記以外（期限切れ）は、サブスクリプションを `status: expired`・`plan: free` にし、`users/{userId}.subscriptionStatus` を `free` にする。退会済みでユーザー文書がない場合はサブスクリプション側だけ更新する
 
 ---
 
@@ -904,8 +906,8 @@ v1 関数や `require` 時に参照。`dotenv` で `.env` ファイルから読�
 | 変数名 | 用途 | 使用関数 |
 |--------|------|---------|
 | `APPLE_SHARED_SECRET` | App Store レシート検証の共有シークレット。`functions.config().apple.shared_secret` でもフォールバック | validateAppStoreReceipt |
-| `GOOGLE_PLAY_SERVICE_ACCOUNT_KEY` | Google Play Developer API サービスアカウント JSON 文字列 | validateGooglePlayReceipt |
-| `GOOGLE_PLAY_PACKAGE_NAME` | Android アプリのパッケージ名 | validateGooglePlayReceipt |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_KEY` | 任意・現在は未設定。設定するとなりすましの代わりにこの鍵を使う | `src/utils/googlePlay.js` |
+| `GOOGLE_PLAY_PACKAGE_NAME` | 任意。未設定なら `com.darias.darias` | `src/utils/googlePlay.js` |
 | `GCLOUD_PROJECT` / `GCP_PROJECT` | GCP プロジェクト ID | generateVoice |
 | `FIREBASE_STORAGE_BUCKET` | Cloud Storage バケット名 | generateVoice |
 

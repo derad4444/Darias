@@ -1,5 +1,6 @@
 const {onCall, HttpsError} = require('firebase-functions/v2/https');
 const {getFirestore} = require('./src/utils/firebaseInit');
+const googlePlay = require('./src/utils/googlePlay');
 require('dotenv').config();
 
 /**
@@ -48,7 +49,7 @@ exports.deleteUserAccount = onCall(
         const productId = subscription.product_id;
         if (purchaseToken && productId) {
           try {
-            await cancelGooglePlaySubscription(purchaseToken, productId);
+            await googlePlay.cancelSubscription(purchaseToken, productId);
             console.log(`deleteUserAccount: Google Play subscription cancelled userId=${userId}`);
           } catch (cancelError) {
             // キャンセル失敗はログに記録するが、アカウント削除は続行する
@@ -116,35 +117,3 @@ exports.deleteUserAccount = onCall(
     requiresManualSubscriptionCancel: paymentMethod === 'app_store' && subscriptionStatus === 'active',
   };
 });
-
-/**
- * Google Play Developer API でサブスクリプションをキャンセル（自動更新停止）
- * キャンセル後も現在の請求期間の終わりまではアクティブのまま。
- */
-async function cancelGooglePlaySubscription(purchaseToken, productId) {
-  const { google } = require('googleapis');
-
-  const serviceAccountKey = process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_KEY;
-  if (!serviceAccountKey) {
-    throw new Error('GOOGLE_PLAY_SERVICE_ACCOUNT_KEY not configured');
-  }
-
-  const packageName = process.env.GOOGLE_PLAY_PACKAGE_NAME;
-  if (!packageName) {
-    throw new Error('GOOGLE_PLAY_PACKAGE_NAME not configured');
-  }
-
-  const credentials = JSON.parse(serviceAccountKey);
-  const auth = new google.auth.GoogleAuth({
-    credentials,
-    scopes: ['https://www.googleapis.com/auth/androidpublisher'],
-  });
-
-  const androidPublisher = google.androidpublisher({ version: 'v3', auth });
-
-  await androidPublisher.purchases.subscriptions.cancel({
-    packageName,
-    subscriptionId: productId,
-    token: purchaseToken,
-  });
-}

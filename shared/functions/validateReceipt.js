@@ -3,6 +3,7 @@ const {onSchedule} = require('firebase-functions/v2/scheduler');
 const {admin: adminInstance} = require('./src/utils/firebaseInit');
 
 const admin = adminInstance;
+const googlePlay = require('./src/utils/googlePlay');
 
 require('dotenv').config();
 
@@ -184,6 +185,10 @@ async function updateUserSubscription(userId, subscriptionInfo) {
 
 /**
  * サブスクリプション状態の定期チェック (1日1回実行)
+ *
+ * 期限を過ぎた active を見つけたら期限切れにする。ただし Google Play は
+ * サーバー通知（RTDN）を受けていないため、自動更新されていても end_date が延びない。
+ * そこで google_play だけは Google に問い合わせ、更新されていれば end_date を延ばす。
  */
 exports.checkSubscriptionStatus = onSchedule(
     {
@@ -193,43 +198,64 @@ exports.checkSubscriptionStatus = onSchedule(
     },
     async () => {
       const db = admin.firestore();
+      const now = admin.firestore.Timestamp.now();
 
       const activeSubscriptions = await db.collectionGroup('subscription')
           .where('status', '==', 'active')
-          .where('end_date', '<', admin.firestore.Timestamp.now())
+          .where('end_date', '<', now)
           .get();
 
       const batch = db.batch();
-      let updateCount = 0;
+      let expiredCount = 0;
+      let renewedCount = 0;
 
       for (const doc of activeSubscriptions.docs) {
         const subscription = doc.data();
-        const now = admin.firestore.Timestamp.now();
+        const userRef = doc.ref.parent.parent;
+        // 退会済みでユーザー文書がない場合は、サブスクリプション側だけ更新する
+        const userExists = (await userRef.get()).exists;
 
-        if (subscription.end_date && subscription.end_date.toMillis() < now.toMillis()) {
-          batch.update(doc.ref, {
-            status: 'expired',
-            plan: 'free',
-            updated_at: now,
-          });
-
-          // 退会済みでユーザー文書がない場合は、サブスクリプション側だけ更新する
-          const userRef = doc.ref.parent.parent;
-          if ((await userRef.get()).exists) {
-            batch.update(userRef, {
-              subscriptionStatus: 'free',
-              updated_at: now,
-            });
+        if (subscription.payment_method === 'google_play' &&
+            subscription.purchase_token && subscription.product_id) {
+          let purchase;
+          try {
+            purchase = await googlePlay.getSubscriptionPurchase(
+                subscription.purchase_token, subscription.product_id);
+          } catch (error) {
+            // 問い合わせに失敗したときは期限切れにせず、翌日にもう一度確かめる
+            console.error(`checkSubscriptionStatus: Google Play lookup failed path=${doc.ref.path}`, error.message);
+            continue;
           }
 
-          updateCount++;
+          if (googlePlay.isSubscriptionActive(purchase, now.toMillis())) {
+            batch.update(doc.ref, {
+              end_date: admin.firestore.Timestamp.fromMillis(parseInt(purchase.expiryTimeMillis)),
+              auto_renewal: purchase.autoRenewing === true,
+              updated_at: now,
+            });
+            renewedCount++;
+            continue;
+          }
         }
+
+        batch.update(doc.ref, {
+          status: 'expired',
+          plan: 'free',
+          updated_at: now,
+        });
+        if (userExists) {
+          batch.update(userRef, {
+            subscriptionStatus: 'free',
+            updated_at: now,
+          });
+        }
+        expiredCount++;
       }
 
-      if (updateCount > 0) {
+      if (expiredCount + renewedCount > 0) {
         await batch.commit();
-        console.log(`Updated ${updateCount} expired subscriptions`);
       }
+      console.log(`checkSubscriptionStatus: expired=${expiredCount} renewed=${renewedCount}`);
 
       return null;
     },
@@ -246,7 +272,9 @@ exports.validateGooglePlayReceipt = onCall(
         throw new HttpsError('unauthenticated', 'User must be authenticated');
       }
 
-      const {purchaseToken, productId} = request.data;
+      // アプリ（purchase_service.dart）は iOS と同じ receiptData という名前で購入トークンを送る
+      const purchaseToken = request.data.purchaseToken || request.data.receiptData;
+      const {productId} = request.data;
       const userId = request.auth.uid;
 
       console.log(`validateGooglePlayReceipt called for user: ${userId}, product: ${productId}`);
@@ -260,17 +288,14 @@ exports.validateGooglePlayReceipt = onCall(
       }
 
       try {
-        const verificationResult = await verifyPurchaseWithGoogle(purchaseToken, productId);
+        const verificationResult = await googlePlay.getSubscriptionPurchase(purchaseToken, productId);
 
         console.log('Google Play verification result:', JSON.stringify(verificationResult, null, 2));
 
         const now = Date.now();
         const expiryTimeMillis = parseInt(verificationResult.expiryTimeMillis || '0');
         const startTimeMillis = parseInt(verificationResult.startTimeMillis || now.toString());
-        const isActive = expiryTimeMillis > now && (
-          verificationResult.paymentState === 1 ||
-          verificationResult.paymentState === 2
-        );
+        const isActive = googlePlay.isSubscriptionActive(verificationResult, now);
 
         const subscriptionInfo = {
           plan: isActive ? 'premium' : 'free',
@@ -456,44 +481,3 @@ exports.appleServerNotification = onRequest(
     },
 );
 
-/**
- * Google Play Developer API でサブスクリプション購入を検証
- */
-async function verifyPurchaseWithGoogle(purchaseToken, productId) {
-  const {google} = require('googleapis');
-
-  const serviceAccountKey = process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_KEY;
-  if (!serviceAccountKey) {
-    throw new Error('GOOGLE_PLAY_SERVICE_ACCOUNT_KEY environment variable is not configured');
-  }
-
-  const packageName = process.env.GOOGLE_PLAY_PACKAGE_NAME;
-  if (!packageName) {
-    throw new Error('GOOGLE_PLAY_PACKAGE_NAME environment variable is not configured');
-  }
-
-  let credentials;
-  try {
-    credentials = JSON.parse(serviceAccountKey);
-  } catch (e) {
-    throw new Error('Failed to parse GOOGLE_PLAY_SERVICE_ACCOUNT_KEY: ' + e.message);
-  }
-
-  const auth = new google.auth.GoogleAuth({
-    credentials,
-    scopes: ['https://www.googleapis.com/auth/androidpublisher'],
-  });
-
-  const androidPublisher = google.androidpublisher({
-    version: 'v3',
-    auth,
-  });
-
-  const response = await androidPublisher.purchases.subscriptions.get({
-    packageName,
-    subscriptionId: productId,
-    token: purchaseToken,
-  });
-
-  return response.data;
-}
