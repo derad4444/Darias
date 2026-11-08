@@ -14,8 +14,10 @@ DARIAS では以下の画面でコンテンツをOSネイティブのシェア�
 全ての共有テキストの末尾に、ハッシュタグの次行として配布URLを1行入れる。
 
 ```
-https://dariasapp.web.app
+https://darias-dl.aswant-llc.com
 ```
+
+旧URL（`https://dariasapp.web.app`）も同じページを表示する。公開済みのアプリ版やSNSに残る旧URLのリンクもそのまま使える。
 
 **定数**: `lib/core/constants/app_links.dart` の `AppLinks.share`。  
 4箇所の共有テキストから参照するため、URL変更時はこの1箇所のみ修正する。
@@ -27,7 +29,7 @@ https://dariasapp.web.app
 |------|--------|
 | iOS（iPhone / iPad） | `https://apps.apple.com/app/id6753144594` |
 | Android | LP（Play未公開のため。`dl/index.html` の `ANDROID_RELEASED` を `true` にすればPlayへ切り替わる） |
-| PC・その他 | LP（`https://my-character-app.web.app/`） |
+| PC・その他 | LP（`https://darias.aswant-llc.com/`） |
 
 - 判定は静的配信のためクライアントJSで行う。`location.replace()` を使い、戻るボタンでループしないようにする
 - iPadOS 13+ はUAが `Macintosh` になるため `navigator.maxTouchPoints` を併用して判定する
@@ -41,9 +43,9 @@ SNSごとにプロフィールリンクを出し分けておくと、ストア�
 
 | 置き場所 | URL |
 |---|---|
-| Instagram プロフィール | `https://dariasapp.web.app/?from=instagram` |
-| TikTok プロフィール | `https://dariasapp.web.app/?from=tiktok` |
-| Threads | `https://dariasapp.web.app/?from=threads` |
+| Instagram プロフィール | `https://darias-dl.aswant-llc.com/?from=instagram` |
+| TikTok プロフィール | `https://darias-dl.aswant-llc.com/?from=tiktok` |
+| Threads | `https://darias-dl.aswant-llc.com/?from=threads` |
 
 受け付ける値は `instagram` / `tiktok` / `threads` / `x` / `youtube` / `line` / `note` のホワイトリスト。大文字小文字は吸収し、`utm_source` でも受ける。**リストに無い値は無視する**（任意の文字列がストアURLに入るのを防ぐため、また `ct` はレポートの軸になるので表記ゆれを避けるため）。
 
@@ -152,7 +154,7 @@ await Share.share(text, sharePositionOrigin: origin);
 ひとこと: {userComment}  ← userComment がある場合のみ
 
 #DARIAS #日記
-https://dariasapp.web.app
+https://darias-dl.aswant-llc.com
 ```
 
 **ハッシュタグ**: `#DARIAS #日記`
@@ -221,7 +223,7 @@ https://dariasapp.web.app
 
 ---
 #DARIAS #自分会議
-https://dariasapp.web.app
+https://darias-dl.aswant-llc.com
 ```
 
 #### 会議履歴からの共有
@@ -293,7 +295,7 @@ RepaintBoundary (key: _offscreenCardKey)
 - 共有中は `_isSharing = true` → スピナー表示 + ボタン無効化（多重タップ防止）
 - 完了後 `_isSharing = false`
 
-**共有テキスト**: `DARIASで「{typeName}」になりました！ #DARIAS #性格診断\nhttps://dariasapp.web.app`  
+**共有テキスト**: `DARIASで「{typeName}」になりました！ #DARIAS #性格診断\nhttps://darias-dl.aswant-llc.com`  
 **ハッシュタグ**: `#DARIAS #性格診断`
 
 ---
@@ -366,7 +368,7 @@ RepaintBoundary (key: _offscreenCardKey)
 💡 {advice}  ← advice がある場合のみ
 
 #DARIAS #相性診断
-https://dariasapp.web.app
+https://darias-dl.aswant-llc.com
 ```
 
 **カテゴリ別アイコン・ラベル**:

@@ -206,14 +206,14 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   Future<void> _openCompanySite() async {
-    final uri = Uri.parse('https://aswant.web.app');
+    final uri = Uri.parse('https://aswant-llc.com');
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
   }
 
   Future<void> _openWebApp() async {
-    final uri = Uri.parse('https://darias-app.web.app');
+    final uri = Uri.parse('https://darias-app.aswant-llc.com');
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }

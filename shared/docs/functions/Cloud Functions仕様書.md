@@ -219,7 +219,7 @@
 #### 2-3. `sendPasswordResetMail`
 - **ソース**: `const/sendPasswordResetMail.js`
 - **API バージョン**: v2 (`firebase-functions/v2/https`)
-- **概要**: パスワード再設定メールを DARIAS の文面で送る。Firebase 標準の再設定メールはテンプレートを変更できないため、`generatePasswordResetLink` で作ったコードを DARIAS の再設定ページ（`https://dariasapp.web.app/auth/action/`）のリンクにして、お問い合わせと同じ Gmail から送る
+- **概要**: パスワード再設定メールを DARIAS の文面で送る。Firebase 標準の再設定メールはテンプレートを変更できないため、`generatePasswordResetLink` で作ったコードを DARIAS の再設定ページ（`https://darias-dl.aswant-llc.com/auth/action/`）のリンクにして、お問い合わせと同じ Gmail から送る
 - **リソース**: memory `256MiB` / timeout `30秒`
 - **リージョン**: `asia-northeast1`
 - **その他**: `minInstances: 0`, `enforceAppCheck: true`。ログアウト中に使うので認証は求めない

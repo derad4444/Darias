@@ -70,7 +70,7 @@ A: 設定 →「アカウントを削除」から実行できます。削除後�
 ## 動作環境
 
 - iPhone：iOS 16.0 以降
-- Web版：[https://darias-app.web.app](https://darias-app.web.app)（最新のブラウザでご利用ください）
+- Web版：[https://darias-app.aswant-llc.com](https://darias-app.aswant-llc.com)（最新のブラウザでご利用ください）
 
 ---
 

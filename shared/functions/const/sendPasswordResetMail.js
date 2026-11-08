@@ -4,7 +4,7 @@
 // Firebase Authentication 標準の再設定メールは、このプロジェクトではテンプレートを
 // 変更できない（コンソール・Admin API とも EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED）。
 // 標準の文面だとアプリ名すら出ないため、再設定用のリンクだけ Firebase に作らせ、
-// メールはお問い合わせと同じ Gmail から送る。リンクの先は dariasapp.web.app/auth/action/。
+// メールはお問い合わせと同じ Gmail から送る。リンクの先は darias-dl.aswant-llc.com/auth/action/。
 // 仕様: shared/docs/architecture/認証仕様書.md「パスワードの再設定」
 
 const crypto = require("crypto");
@@ -14,7 +14,7 @@ const {admin} = require("../src/utils/firebaseInit");
 const {GMAIL_USER, GMAIL_APP_PASSWORD} = require("../src/config/config");
 
 // メールのリンクから開く再設定ページ（dl/auth/action/index.html）
-const ACTION_PAGE = "https://dariasapp.web.app/auth/action/";
+const ACTION_PAGE = "https://darias-dl.aswant-llc.com/auth/action/";
 // 再設定ページが Firebase Auth を呼ぶための Web API キー（公開してよいキー。Firebase の標準メールのリンクにも入っている）
 const WEB_API_KEY = "AIzaSyCiQ_AG2ui896nPJNcNieaHnie6tghsZDk";
 

@@ -1,3 +1,3 @@
 User-agent: *
 Allow: /
-Sitemap: https://darias-app.web.app/sitemap.xml
+Sitemap: https://darias-app.aswant-llc.com/sitemap.xml
