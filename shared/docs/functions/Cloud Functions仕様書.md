@@ -2,7 +2,7 @@
 
 > DARIAS バックエンドの Cloud Functions 一覧と構成
 
-**最終更新日**: 2026-11-04（`generateCharacterReply`・`generateDiary`・`generateSixPersonMeeting` のプレミアム判定をサーバーの `isPremiumUser`（`src/utils/subscription.js`）に一本化し、アプリから送られる `isPremium` を使わないようにした。Google Play の通知（RTDN）を受ける `googlePlayNotification`（Pub/Sub）を追加。Google Play API を `subscriptionsv2` に変更。`checkSubscriptionStatus` は Google Play の分を Google に問い合わせて自動更新を反映する。Google Play API の認証を `darias-play` へのなりすましに変更（`src/utils/googlePlay.js`）。2026-10-26: `checkSubscriptionStatus` はユーザー文書がない場合にサブスクリプション側だけ更新する。2026-10-10: 性格タイプ統計 `PersonalityStatsMetadata` の集計は運営ダッシュボードの collector が行う。2026-10-08: パスワード再設定メールを送る `sendPasswordResetMail` を追加。2026-10-07: バッジ診断の `startBadgeQuestion` を追加。`classifyAndExtract` を分類だけにし、`generateCharacterReply` の採点と `badge` を追記。`answerAppQuestion` のアプリガイドを現在の画面・バッジ診断に合わせた）
+**最終更新日**: 2026-11-27（「サブスクリプション管理」の経路を現在の Flutter の実装に合わせた）。2026-11-04（`generateCharacterReply`・`generateDiary`・`generateSixPersonMeeting` のプレミアム判定をサーバーの `isPremiumUser`（`src/utils/subscription.js`）に一本化し、アプリから送られる `isPremium` を使わないようにした。Google Play の通知（RTDN）を受ける `googlePlayNotification`（Pub/Sub）を追加。Google Play API を `subscriptionsv2` に変更。`checkSubscriptionStatus` は Google Play の分を Google に問い合わせて自動更新を反映する。Google Play API の認証を `darias-play` へのなりすましに変更（`src/utils/googlePlay.js`）。2026-10-26: `checkSubscriptionStatus` はユーザー文書がない場合にサブスクリプション側だけ更新する。2026-10-10: 性格タイプ統計 `PersonalityStatsMetadata` の集計は運営ダッシュボードの collector が行う。2026-10-08: パスワード再設定メールを送る `sendPasswordResetMail` を追加。2026-10-07: バッジ診断の `startBadgeQuestion` を追加。`classifyAndExtract` を分類だけにし、`generateCharacterReply` の採点と `badge` を追記。`answerAppQuestion` のアプリガイドを現在の画面・バッジ診断に合わせた）
 **ランタイム**: Node.js 22
 **関数数**: 29
 
@@ -966,12 +966,13 @@ Object.defineProperty(exports, "functionName", {
 
 プレミアム判定の唯一のソースは Firestore `users/{userId}/subscription/current`。
 
-- **iOS**: StoreKit → PurchaseManager → Firestore 直接書き込み + Cloud Functions レシート検証
-- **Android**: Google Play → Flutter purchase_service → `validateGooglePlayReceipt` Cloud Function
+- **iOS**: StoreKit → Flutter `purchase_service` → `validateAppStoreReceipt`（Firestore への書き込みはサーバーだけ）
+- **Android**: Google Play → Flutter `purchase_service` → `validateGooglePlayReceipt`
+- **ストアの通知**: `appleServerNotification`（iOS）・`googlePlayNotification`（Android・RTDN）
 - **Web**: (将来) Stripe → Webhook → Cloud Function
 - **日次バッチ**: `checkSubscriptionStatus` が期限切れを自動検出
 
-ユーザードキュメント `users/{userId}.subscriptionStatus` にも `"premium"` / `"free"` を同期（Cloud Functions の `updateUserSubscription` と iOS `PurchaseManager` が書き込み）。
+ユーザードキュメント `users/{userId}.subscriptionStatus` にも `"premium"` / `"free"` を同期（Cloud Functions の `updateUserSubscription` が書き込む。アプリからは書き込めない）。
 
 ---
 
