@@ -510,16 +510,17 @@ function activeUnique() {
   return { value: a[state.period], prev: comparable ? a[state.period + "prev"] : undefined, why: "次の集計から表示されます" };
 }
 
-// 自分会議を使える（性格タイプが決まった＝成長段階が幼少期以上の）人数
+// 自分会議・相性診断を使える（成長段階が幼少期以上の）人数
 function meetingReady() {
   const g = state.persona?.growthStages;
-  return g ? (g.child || 0) + (g.adult || 0) : undefined;
+  return g ? (g.child || 0) + (g.youth || 0) + (g.adult || 0) : undefined;
 }
 function meetingReadySub() {
   const g = state.persona?.growthStages;
   if (!g) return "";
-  const all = (g.baby || 0) + (g.child || 0) + (g.adult || 0);
-  return all ? `全体の ${Math.round(meetingReady() / all * 100)}%（まだロック中 ${fmt(g.baby || 0)}人）` : "";
+  const locked = (g.baby || 0) + (g.baby_provisional || 0);
+  const all = locked + meetingReady();
+  return all ? `全体の ${Math.round(meetingReady() / all * 100)}%（まだロック中 ${fmt(locked)}人）` : "";
 }
 
 // ───────── 広告 ─────────
@@ -618,9 +619,9 @@ const ELEMENTS = [
   ["炎", "🔥", "#E53935"], ["水", "💧", "#1E88E5"], ["風", "🍃", "#43A047"], ["土", "🪨", "#8D6E63"], ["氷", "❄️", "#4FC3F7"],
   ["雷", "⚡", "#FDD835"], ["光", "✨", "#FFB300"], ["闇", "🌙", "#6A1B9A"], ["無", "⚪", "#9E9E9E"],
 ];
-const STAGE_LABELS = { baby: "赤ちゃん", child: "幼少期", adult: "大人" };
+const STAGE_LABELS = { baby: "赤ちゃん", baby_provisional: "赤ちゃん（仮）", child: "幼少期", youth: "少年期", adult: "大人" };
 const GENDER_LABELS = { male: "男性", female: "女性", neutral: "その他" };
-const BADGE_ORDER = ["0", "1-9", "10-19", "20"];
+const BADGE_ORDER = ["0", "1-4", "5-9", "10-14", "15-19", "20"];
 
 function renderPersonality() {
   const P = state.persona;
@@ -645,7 +646,7 @@ function renderPersonality() {
       <div class="el-bar"><i style="width:${n / maxEl * 100}%"></i></div></div>`;
   }).join("") + `<div class="el" style="--el-color:#bdbdbd"><div class="el-icon" aria-hidden="true">🥚</div><div class="el-name">未確定</div><div class="el-count">${fmt(undecided)}<small>人</small></div><div class="el-share">まだ元素が決まっていない</div></div>`;
   barChart("ps-types", Object.entries(P.typeNames || {}).filter(([k]) => k && k !== "不明").sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: k, value: v })), { unit: "人" });
-  barChart("ps-stages", ["baby", "child", "adult"].map((k) => ({ label: STAGE_LABELS[k], value: P.growthStages?.[k] || 0 })), { unit: "人" });
+  barChart("ps-stages", ["baby", "baby_provisional", "child", "youth", "adult"].map((k) => ({ label: STAGE_LABELS[k], value: P.growthStages?.[k] || 0 })), { unit: "人" });
   barChart("ps-badges", BADGE_ORDER.map((k) => ({ label: k === "20" ? "20（すべて）" : k + "問", value: P.badgeBuckets?.[k] || 0 })), { unit: "人" });
   barChart("ps-gender", Object.entries(P.gender || {}).map(([k, v]) => ({ label: GENDER_LABELS[k] || k, value: v })), { unit: "人" });
 }

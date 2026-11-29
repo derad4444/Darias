@@ -142,7 +142,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
     };
     var name = names[index];
     if (name == null) return;
-    if (index == meetingTabIndex && (ref.read(growthStageProvider).valueOrNull ?? 0) < 1) {
+    if (index == meetingTabIndex && (ref.read(growthLevelProvider).valueOrNull ?? 0) < kUnlockLevel) {
       name = 'meeting_locked';
     }
     AnalyticsService.instance.logTabView(name);
@@ -154,7 +154,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
   void _syncAnalyticsSegment() {
     AnalyticsService.instance.setUserSegment(
       element: ref.read(characterDetailsProvider).valueOrNull?.element,
-      growthStage: ref.read(growthStageProvider).valueOrNull,
+      growthLevel: ref.read(growthLevelProvider).valueOrNull,
       badgeAnswered: ref.read(badgeStateProvider).valueOrNull?.answeredSlots.length,
       isPremium: ref.read(effectiveIsPremiumProvider),
     );
@@ -172,7 +172,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
     });
 
     // 元素の確定・成長段階の変化・課金状態の変化に追従してセグメントを更新する
-    ref.listen(growthStageProvider, (_, __) => _syncAnalyticsSegment());
+    ref.listen(growthLevelProvider, (_, __) => _syncAnalyticsSegment());
     ref.listen(badgeStateProvider, (_, __) => _syncAnalyticsSegment());
     ref.listen(characterDetailsProvider, (_, __) => _syncAnalyticsSegment());
     ref.listen(effectiveIsPremiumProvider, (_, __) => _syncAnalyticsSegment());

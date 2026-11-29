@@ -5,11 +5,22 @@ import '../../core/constants/badges.dart';
 import '../providers/badge_provider.dart';
 import '../providers/theme_provider.dart';
 
-/// 成長段階の表示名
-String growthStageLabel(int stage) {
-  if (stage >= 2) return '大人';
-  if (stage >= 1) return '幼少期';
-  return '赤ちゃん';
+/// 成長段階のピルの表示名（仮の元素の段階は「仮」と分かるようにする）
+String growthLevelPillLabel(int level) =>
+    isProvisionalLevel(level) ? '赤ちゃん（仮）' : growthLevelLabel(level);
+
+/// 次の成長段階で何が起きるか
+String nextGrowthLabel(int level) {
+  switch (level) {
+    case 0:
+      return '5問で元素が決まる';
+    case 1:
+      return '10問で元素がはっきりする';
+    case 2:
+      return '15問で少年期へ';
+    default:
+      return '20問で大人へ';
+  }
 }
 
 /// ホームとキャラクター詳細に置く、バッジの集まり具合のカード
@@ -40,20 +51,14 @@ class BadgeProgressCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(badgeStateProvider).valueOrNull ?? const BadgeState();
-    final stage = ref.watch(growthStageProvider).valueOrNull ?? 0;
+    final level = ref.watch(growthLevelProvider).valueOrNull ?? 0;
     final round = state.currentRound;
     final allDone = state.isRoundComplete(2);
-    final answered = state.answeredCountOfRound(round);
-    final total = kBadgeAxes.length * kQuestionsPerBadge;
+    // 次の成長段階までの数（5問ごとに成長する。同じ軸に続けて答えた分は数えない）
+    final answered = kQuestionsPerLevel * level + state.progressToNextLevel(level);
+    final total = questionsForNextLevel(level) ?? kMaxGrowthLevel * kQuestionsPerLevel;
 
-    final String label;
-    if (allDone) {
-      label = 'バッジコンプリート';
-    } else if (round == 1) {
-      label = stage >= 1 ? '第1弾バッジ' : '第1弾バッジで元素が決まる';
-    } else {
-      label = '第2弾バッジで大人へ';
-    }
+    final String label = allDone ? 'バッジコンプリート' : nextGrowthLabel(level);
 
     if (compact) {
       return Padding(
@@ -76,7 +81,7 @@ class BadgeProgressCard extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
-                    growthStageLabel(stage),
+                    growthLevelPillLabel(level),
                     style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
                   ),
                 ),
@@ -138,7 +143,7 @@ class BadgeProgressCard extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
-                      growthStageLabel(stage),
+                      growthLevelPillLabel(level),
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 13,

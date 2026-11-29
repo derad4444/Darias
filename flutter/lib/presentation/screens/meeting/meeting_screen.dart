@@ -141,7 +141,7 @@ class _MeetingScreenState extends ConsumerState<MeetingScreen> {
   Widget build(BuildContext context) {
     final backgroundGradient = ref.watch(backgroundGradientProvider);
     final accentColor = ref.watch(accentColorProvider);
-    final growthStage = ref.watch(growthStageProvider).valueOrNull ?? 0;
+    final growthLevel = ref.watch(growthLevelProvider).valueOrNull ?? 0;
 
     // タブの中身は起動時にまとめて作られるため、初回ヘルプと使用回数の更新は
     // 「自分会議タブが開かれた瞬間」に行う。
@@ -175,7 +175,7 @@ class _MeetingScreenState extends ConsumerState<MeetingScreen> {
                   ? _buildLoading()
                   : _meetingResponse != null
                       ? _buildMeetingRoom(accentColor)
-                      : growthStage < 1
+                      : growthLevel < kUnlockLevel
                           ? _buildLocked(accentColor)
                           : _buildTopicInput(accentColor),
 
@@ -204,10 +204,11 @@ class _MeetingScreenState extends ConsumerState<MeetingScreen> {
   // Phase 1: 入力画面
   // ============================================================
 
-  /// 性格タイプが確定していないうちはトピック入力を出さず、進捗を案内する。
+  /// 幼少期（10問）になるまではトピック入力を出さず、進捗を案内する。
   Widget _buildLocked(Color accentColor) {
-    const total = 10;
-    final answered = ref.watch(badgeStateProvider).valueOrNull?.answeredCountOfRound(1) ?? 0;
+    const total = kUnlockLevel * kQuestionsPerLevel;
+    final badges = ref.watch(badgeStateProvider).valueOrNull ?? const BadgeState();
+    final answered = total - badges.questionsToReach(kUnlockLevel);
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
@@ -222,12 +223,12 @@ class _MeetingScreenState extends ConsumerState<MeetingScreen> {
             ),
             const SizedBox(height: 12),
             const Text(
-              '「自分会議」を利用するには、第1弾のバッジを集めて性格タイプを決める必要があります。',
+              '「自分会議」は、バッジの質問に10問答えてキャラクターが幼少期に成長するとひらきます。',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 14, height: 1.6),
             ),
             const SizedBox(height: 24),
-            Text('第1弾バッジ: $answered / $total'),
+            Text('答えた質問: $answered / $total'),
             const SizedBox(height: 8),
             ClipRRect(
               borderRadius: BorderRadius.circular(4),

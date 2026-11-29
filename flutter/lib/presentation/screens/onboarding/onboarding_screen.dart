@@ -47,9 +47,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       clipImageToCircle: true,
       // 本文が5枚の中で一番長く、既定の配置では下が切れるため詰めて上へ寄せる
       compactLayout: true,
-      title: 'バッジがそろうと、\nあなたの元素が決まる',
+      title: '質問に答えると、\nあなたの元素が決まる',
       body:
-          '質問に答えるとバッジが集まります。\n5つのバッジがそろうと、\nあなたの性格が9つの元素のどれかに宿ります。\n\n炎、水、風、雷、光、土、氷、闇、そして無。\n\nこのときAIも、\n赤ちゃんから幼少期へ育ちます。\nあなたを知るほど、あなたに似ていく。',
+          '質問に答えるとバッジが集まります。\n5問答えると、\nあなたの性格が9つの元素のどれかに宿ります。\n\n炎、水、風、雷、光、土、氷、闇、そして無。\n\nAIも5問ごとに、\n赤ちゃんから大人へ育ちます。\nあなたを知るほど、あなたに似ていく。',
     ),
     _OnboardingPage(
       icon: Icons.groups,

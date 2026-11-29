@@ -6,6 +6,7 @@ const {getFirestore} = require("../src/utils/firebaseInit");
 const {getOpenAIClient, safeOpenAICall} = require("../src/clients/openai");
 const {OPENAI_API_KEY} = require("../src/config/config");
 const {FieldValue} = require("firebase-admin/firestore");
+const {UNLOCK_LEVEL, growthLevelOfUser} = require("../src/personality/growthLevel");
 
 const db = getFirestore();
 
@@ -71,8 +72,13 @@ async function fetchCharacterInfo(userId) {
     // confirmedBig5Scores は analysis_level > 0 の場合のみ有効（signup時のデフォルト値と区別）
     // convertedBig5Scores はバッジ診断の第1弾がそろうと生成される実測値
     const analysisLevel = detail["analysis_level"] ?? 0;
-    const scores = (analysisLevel > 0 ? detail["confirmedBig5Scores"] : null) ?? detail["convertedBig5Scores"];
+    const legacyScores = analysisLevel > 0 ? detail["confirmedBig5Scores"] : null;
+    const scores = legacyScores ?? detail["convertedBig5Scores"];
     if (!scores) return null;
+    // 相性診断は幼少期（growthLevel 2）から。仮の元素の段階では元素がまだ変わるため使わせない。
+    // 新しい版は画面で鍵をかけているが、古い版は性格の結果があればボタンを押せるのでここでも止める。
+    // 旧方式（回数制）で確定した人は対象外
+    if (!legacyScores && growthLevelOfUser(userData) < UNLOCK_LEVEL) return null;
 
     const gender = detail["gender"] ?? userData["characterGender"] ?? "女性";
     const personalityKey = detail["personalityKey"] ?? "";

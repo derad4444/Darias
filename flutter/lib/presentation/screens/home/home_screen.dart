@@ -66,6 +66,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
   // バッジの質問に答えられたときの知らせ（バッジのバーの上に少しの間だけ出す）
   BadgeTurnResult? _badgeNotice;
   Timer? _badgeNoticeTimer;
+  /// 成長段階が上がったときの知らせ（上がった先の段階）
+  int? _growthNotice;
+  Timer? _growthNoticeTimer;
   // オープナーをロードした日付（日付をまたいだ再ロード判定用）
   String _openerLoadedDate = '';
   // 会話のきっかけテキスト（AIに文脈として渡す）
@@ -253,6 +256,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
   void dispose() {
     _loadingDotsTimer?.cancel();
     _badgeNoticeTimer?.cancel();
+    _growthNoticeTimer?.cancel();
     NotificationService.tappedNotificationType
         .removeListener(_notificationListener);
     WidgetsBinding.instance.removeObserver(this);
@@ -290,11 +294,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     try {
       final characterId = ref.read(userDocProvider).valueOrNull?.characterId ?? '';
       debugPrint('🔄 _triggerMeetingFollowup: characterId=$characterId, conclusion=${conclusion.length}chars');
-      final growthStage = ref.read(growthStageProvider).valueOrNull ?? 0;
+      final growthLevel = ref.read(growthLevelProvider).valueOrNull ?? 0;
       final result = await ref.read(chatControllerProvider.notifier).sendMessage(
         characterId: characterId,
         message: '【自分会議の結論】$conclusion',
-        phase: _calcPhase(growthStage, ref.read(sessionChatCountProvider)),
+        phase: _calcPhase(growthLevel, ref.read(sessionChatCountProvider)),
       );
       // 返答が20文字未満でも例外にならないよう長さを見てから切る
       final reply = result?.reply ?? '';
@@ -354,6 +358,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
       }
     });
 
+    // 成長段階が上がったら知らせる（起動直後の読み込みでは出さない）
+    ref.listen<AsyncValue<int>>(growthLevelProvider, (prev, next) {
+      final before = prev?.valueOrNull;
+      final after = next.valueOrNull;
+      if (before == null || after == null || after <= before || !mounted) return;
+      _growthNoticeTimer?.cancel();
+      setState(() => _growthNotice = after);
+      _growthNoticeTimer = Timer(const Duration(milliseconds: 3500), () {
+        if (mounted) setState(() => _growthNotice = null);
+      });
+    });
+
     // 性格タイプ変化の監視
     ref.listen<AsyncValue<TypeChangeData?>>(pendingTypeChangeProvider, (prev, next) {
       final data = next.valueOrNull;
@@ -397,7 +413,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     final characterDetailsAsync = ref.watch(characterDetailsProvider);
     final shouldShowBannerAd = ref.watch(shouldShowBannerAdProvider);
     final isPremium = ref.watch(effectiveIsPremiumProvider);
-    final growthStage = ref.watch(growthStageProvider).valueOrNull ?? 0;
+    final growthLevel = ref.watch(growthLevelProvider).valueOrNull ?? 0;
     // 未読の日記の件数を履歴ボタンの右上にバッジ表示する
     final unreadDiaryCount = ref.watch(unreadDiaryCountProvider).valueOrNull ?? 0;
     final size = MediaQuery.of(context).size;
@@ -433,10 +449,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                       );
                     }
                     return _CharacterDisplay(
-                      key: ValueKey('$growthStage-${details.element}-${details.gender}'),
+                      key: ValueKey('$growthLevel-${details.element}-${details.gender}'),
                       width: charW,
                       height: charH,
-                      growthStage: growthStage,
+                      growthLevel: growthLevel,
                       element: details.element,
                       gender: details.gender,
                     );
@@ -446,7 +462,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                   error: (err, stack) => _CharacterDisplay(
                     width: charW,
                     height: charH,
-                    growthStage: 0,
+                    growthLevel: 0,
                     gender: userAsync.valueOrNull?.characterGender,
                   ),
                 ),
@@ -542,6 +558,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                     ),
 
                     const SizedBox(height: 6),
+
+                    // 成長段階が上がったときの知らせ
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 400),
+                      transitionBuilder: (child, anim) => FadeTransition(
+                        opacity: anim,
+                        child: ScaleTransition(
+                          scale: CurvedAnimation(parent: anim, curve: Curves.elasticOut),
+                          child: child,
+                        ),
+                      ),
+                      child: _growthNotice == null
+                          ? const SizedBox.shrink()
+                          : Padding(
+                              key: ValueKey('growth$_growthNotice'),
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: _GrowthNotice(level: _growthNotice!),
+                            ),
+                    ),
 
                     // バッジの質問に答えられたときの知らせ
                     AnimatedSwitcher(
@@ -764,8 +799,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     }
 
     ref.read(sessionChatCountProvider.notifier).state += 1;
-    final growthStage = ref.read(growthStageProvider).valueOrNull ?? 0;
-    final phase = _calcPhase(growthStage, ref.read(sessionChatCountProvider));
+    final growthLevel = ref.read(growthLevelProvider).valueOrNull ?? 0;
+    final phase = _calcPhase(growthLevel, ref.read(sessionChatCountProvider));
     final badgeAnswered =
         ref.read(badgeStateProvider).valueOrNull?.answeredSlots.length ?? 0;
 
@@ -799,7 +834,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
           if (nextQuestion != null) _openerContext = nextQuestion.displayText;
           _isWaitingForReply = false;
           _isCharacterReply = true;
-          final isMeetingUnlocked = (ref.read(growthStageProvider).valueOrNull ?? 0) >= 1;
+          final isMeetingUnlocked = (ref.read(growthLevelProvider).valueOrNull ?? 0) >= kUnlockLevel;
           _showMeetingBanner = (result?.meetingSuggested ?? false) && isMeetingUnlocked;
         });
         if (badge?.earnedBadgeKey != null) _showBadgeEarned(badge!);
@@ -868,10 +903,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
   }
 
   /// 成長段階とセッション内ターン数からフェーズを算出
-  /// 元素が決まる前（赤ちゃん）: Phase 1固定（性格データがないため言及しない）
-  /// 元素が決まった後: turn1=P1, turn2-4=P2, turn5+=P3
-  int _calcPhase(int growthStage, int sessionTurn) {
-    if (growthStage < 1) return 1;
+  /// 幼少期になる前（元素なし・仮の元素）: Phase 1固定（仮の元素は変わりやすいので性格を言い当てない）
+  /// 幼少期から: turn1=P1, turn2-4=P2, turn5+=P3
+  int _calcPhase(int growthLevel, int sessionTurn) {
+    if (growthLevel < kUnlockLevel) return 1;
     if (sessionTurn <= 1) return 1;
     if (sessionTurn <= 4) return 2;
     return 3;
@@ -879,7 +914,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
 
 
   Future<void> _showEvolutionDialog(TypeChangeData data) async {
-    final growthStage = ref.read(growthStageProvider).valueOrNull ?? 1;
+    final growthLevel = ref.read(growthLevelProvider).valueOrNull ?? 1;
     final details = ref.read(characterDetailsProvider).valueOrNull;
     final gender = details?.gender;
     final userId = ref.read(currentUserIdProvider);
@@ -891,7 +926,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
       pageBuilder: (ctx, anim, secAnim) => _TypeEvolutionDialog(
         newElement: data.newElement,
         newTypeName: data.newTypeName,
-        growthStage: growthStage,
+        growthLevel: growthLevel,
         gender: gender,
         onConfirm: () async {
           if (userId != null) {
@@ -1094,7 +1129,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
 class _CharacterDisplay extends StatelessWidget {
   final double width;
   final double height;
-  final int growthStage;
+  final int growthLevel;
   final String? element;
   final String? gender;
 
@@ -1102,7 +1137,7 @@ class _CharacterDisplay extends StatelessWidget {
     super.key,
     required this.width,
     required this.height,
-    required this.growthStage,
+    required this.growthLevel,
     this.element,
     this.gender,
   });
@@ -1110,11 +1145,11 @@ class _CharacterDisplay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final assetPath = characterGrowthAssetPath(
-      growthStage: growthStage,
+      growthLevel: growthLevel,
       element: element,
       gender: gender,
     );
-    final elementType = growthStage >= 1 ? elementTypeFromString(element) : null;
+    final elementType = growthLevel >= kProvisionalLevel ? elementTypeFromString(element) : null;
 
     return SizedBox(
       width: width,
@@ -1348,6 +1383,47 @@ class _BadgeEarnedNotice extends StatelessWidget {
           Icon(def.icon, color: Colors.white, size: 18),
           const SizedBox(width: 6),
           Text(text, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+        ],
+      ),
+    );
+  }
+}
+
+/// 成長段階が上がったときの知らせ
+class _GrowthNotice extends StatelessWidget {
+  final int level;
+
+  const _GrowthNotice({required this.level});
+
+  String get _text {
+    switch (level) {
+      case 1:
+        return '仮の元素が決まった！';
+      case 2:
+        return '幼少期に成長！元素がはっきりしたよ';
+      case 3:
+        return '少年期に成長！';
+      default:
+        return '大人に成長！';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const color = Color(0xFFFFB300);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xFFFFC107), Color(0xFFFF8F00)]),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 14)],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.auto_awesome, color: Colors.white, size: 18),
+          const SizedBox(width: 6),
+          Text(_text, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
         ],
       ),
     );
@@ -1708,14 +1784,14 @@ class _MeetingSuggestionBanner extends StatelessWidget {
 class _TypeEvolutionDialog extends ConsumerStatefulWidget {
   final String newElement;
   final String newTypeName;
-  final int growthStage;
+  final int growthLevel;
   final String? gender;
   final Future<void> Function() onConfirm;
 
   const _TypeEvolutionDialog({
     required this.newElement,
     required this.newTypeName,
-    required this.growthStage,
+    required this.growthLevel,
     required this.gender,
     required this.onConfirm,
   });

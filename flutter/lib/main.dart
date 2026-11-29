@@ -19,6 +19,7 @@ import 'presentation/providers/auth_provider.dart';
 import 'presentation/providers/notification_provider.dart';
 import 'presentation/providers/theme_provider.dart';
 import 'presentation/router/app_router.dart';
+import 'presentation/widgets/force_update_gate.dart';
 import 'dart:async' show unawaited;
 import 'data/services/app_review_service.dart';
 
@@ -136,6 +137,8 @@ class DariasApp extends ConsumerWidget {
       darkTheme: _buildDarkTheme(colorSeed),
       themeMode: themeMode,
       routerConfig: router,
+      // 最低限必要なバージョンを下回る古い版では、閉じられないアップデート画面を重ねる
+      builder: (context, child) => ForceUpdateGate(child: child ?? const SizedBox.shrink()),
       // iOS風のスクロール動作
       scrollBehavior: const CupertinoScrollBehavior(),
     ),

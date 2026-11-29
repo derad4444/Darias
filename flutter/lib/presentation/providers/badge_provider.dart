@@ -1,10 +1,13 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/constants/growth_level.dart';
 import '../../data/models/badge_model.dart';
 import 'auth_provider.dart';
 
+export '../../core/constants/growth_level.dart';
 export '../../data/models/badge_model.dart';
 
 final badgeStateProvider = StreamProvider<BadgeState>((ref) {
@@ -24,11 +27,12 @@ final badgeStateProvider = StreamProvider<BadgeState>((ref) {
 /// ホーム画面へ質問を出してもらうための受け渡し。ホームが読んだら null に戻す
 final requestedBadgeKeyProvider = StateProvider<String?>((ref) => null);
 
-/// 成長段階（0=赤ちゃん 1=幼少期 2=大人）。`users/{uid}.growthStage`
+/// 成長段階（0〜4。`growthLevelLabel` 参照）。`users/{uid}.growthLevel`
 ///
-/// 第1弾のバッジがそろうと1、第2弾もそろうと2になる（Cloud Function が保存する）。
-/// 元素の表示・自分会議の解放・返答の深さはこれで判定する。
-final growthStageProvider = StreamProvider<int>((ref) {
+/// 5軸に1問ずつ答えるごとに1段階上がる（Cloud Function が保存する）。
+/// 元素の表示・相性診断と自分会議の解放・返答の深さはこれで判定する。
+/// growthLevel が無い人（付け替え前）は growthStage から換算する（`growthLevelFromUserData`）
+final growthLevelProvider = StreamProvider<int>((ref) {
   final userId = ref.watch(currentUserIdProvider);
   if (userId == null) return Stream.value(0);
   return ref
@@ -36,8 +40,42 @@ final growthStageProvider = StreamProvider<int>((ref) {
       .collection('users')
       .doc(userId)
       .snapshots()
-      .map((doc) => (doc.data()?['growthStage'] as num?)?.toInt() ?? 0);
+      .map((doc) => growthLevelFromUserData(doc.data()));
 });
+
+/// 幼少期に上がって相性診断がひらいたことを示すフラグ（`personalityMeta/current.pendingCompatibilityUnlock`）
+///
+/// サーバーが幼少期に上がったときに立てる。相性診断を初めて開いたときに解放の演出を出し、
+/// [clearCompatibilityUnlock] で戻す。
+final pendingCompatibilityUnlockProvider = StreamProvider<bool>((ref) {
+  final userId = ref.watch(currentUserIdProvider);
+  if (userId == null) return Stream.value(false);
+  return ref
+      .watch(firestoreProvider)
+      .collection('users')
+      .doc(userId)
+      .collection('personalityMeta')
+      .doc('current')
+      .snapshots()
+      .map((doc) => (doc.data()?['pendingCompatibilityUnlock'] as bool?) ?? false);
+});
+
+/// 相性診断の解放の演出を出したので、フラグを戻す
+Future<void> clearCompatibilityUnlock(WidgetRef ref) async {
+  final userId = ref.read(currentUserIdProvider);
+  if (userId == null) return;
+  try {
+    await ref
+        .read(firestoreProvider)
+        .collection('users')
+        .doc(userId)
+        .collection('personalityMeta')
+        .doc('current')
+        .set({'pendingCompatibilityUnlock': false}, SetOptions(merge: true));
+  } catch (e) {
+    debugPrint('⚠️ 相性診断の解放フラグを戻せなかった: $e');
+  }
+}
 
 /// バッジの質問を出してもらう（Cloud Function `startBadgeQuestion`）
 class BadgeService {

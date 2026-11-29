@@ -2,7 +2,7 @@
 
 > DARIAS バックエンドの Cloud Functions 一覧と構成
 
-**最終更新日**: 2026-11-27（「サブスクリプション管理」の経路を現在の Flutter の実装に合わせた）。2026-11-04（`generateCharacterReply`・`generateDiary`・`generateSixPersonMeeting` のプレミアム判定をサーバーの `isPremiumUser`（`src/utils/subscription.js`）に一本化し、アプリから送られる `isPremium` を使わないようにした。Google Play の通知（RTDN）を受ける `googlePlayNotification`（Pub/Sub）を追加。Google Play API を `subscriptionsv2` に変更。`checkSubscriptionStatus` は Google Play の分を Google に問い合わせて自動更新を反映する。Google Play API の認証を `darias-play` へのなりすましに変更（`src/utils/googlePlay.js`）。2026-10-26: `checkSubscriptionStatus` はユーザー文書がない場合にサブスクリプション側だけ更新する。2026-10-10: 性格タイプ統計 `PersonalityStatsMetadata` の集計は運営ダッシュボードの collector が行う。2026-10-08: パスワード再設定メールを送る `sendPasswordResetMail` を追加。2026-10-07: バッジ診断の `startBadgeQuestion` を追加。`classifyAndExtract` を分類だけにし、`generateCharacterReply` の採点と `badge` を追記。`answerAppQuestion` のアプリガイドを現在の画面・バッジ診断に合わせた）
+**最終更新日**: 2026-11-30（成長5段階: `generateCharacterReply` に `appVersion` を追加し、送らない古い版には返答でアップデートを1日1回案内する。性格の計算は成長段階が上がったとき。`diagnoseCompatibility` は両者が幼少期（`growthLevel` 2）以上かを確かめる）。2026-11-27（「サブスクリプション管理」の経路を現在の Flutter の実装に合わせた）。2026-11-04（`generateCharacterReply`・`generateDiary`・`generateSixPersonMeeting` のプレミアム判定をサーバーの `isPremiumUser`（`src/utils/subscription.js`）に一本化し、アプリから送られる `isPremium` を使わないようにした。Google Play の通知（RTDN）を受ける `googlePlayNotification`（Pub/Sub）を追加。Google Play API を `subscriptionsv2` に変更。`checkSubscriptionStatus` は Google Play の分を Google に問い合わせて自動更新を反映する。Google Play API の認証を `darias-play` へのなりすましに変更（`src/utils/googlePlay.js`）。2026-10-26: `checkSubscriptionStatus` はユーザー文書がない場合にサブスクリプション側だけ更新する。2026-10-10: 性格タイプ統計 `PersonalityStatsMetadata` の集計は運営ダッシュボードの collector が行う。2026-10-08: パスワード再設定メールを送る `sendPasswordResetMail` を追加。2026-10-07: バッジ診断の `startBadgeQuestion` を追加。`classifyAndExtract` を分類だけにし、`generateCharacterReply` の採点と `badge` を追記。`answerAppQuestion` のアプリガイドを現在の画面・バッジ診断に合わせた）
 **ランタイム**: Node.js 22
 **関数数**: 29
 
@@ -89,6 +89,7 @@
 | （`isPremium`） | — | 送られても使わない。モデル選択はサーバーが `isPremiumUser(userId)`（`subscription/current`）で判定する |
 | `chatHistory` | `array<{userMessage, aiResponse}>` | 直近2件の会話履歴 |
 | `meetingContext` | `string` (optional) | 直近30日以内の会議結論（`"相談:xxx / 結論:yyy"` 形式）。チャットの文脈として使用 [Case 4] |
+| `appVersion` | `string` (optional) | アプリのバージョン（20文字で切る）。3.15.0 以降のアプリが送る。送ってこない呼び出しは古い版とみなし、`reply` の最後に空行と「ところで、アプリの新しいバージョンが出てるみたい。ストアからアップデートしてみてね」を1日1回（`users/{uid}.updateNoticeAt` から24時間）添える（`src/utils/updateNotice.js`） |
 
 **返却値:**
 
@@ -125,7 +126,8 @@
 **副作用（Firestore書き込み）:**
 - `posts/{docId}` へチャット履歴を保存（通常チャット時のみ）
 - `personalityBadges/current` を更新（バッジ診断の回答中のみ。採点できた点数・やり取り・次の質問）
-- 第1弾・第2弾がそろったとき、または答え直しが終わったとき `axisCalculator.js` の `diagnoseFromAxisScores` を実行（`details/current` の軸スコア・元素・タイプ・`convertedBig5Scores`、`users/{uid}.growthStage`、`personalityHistory`、初回は `generateCharacterDetails` と `personalityMeta/current.pendingFirstDreamSelection`）
+- 成長段階が上がったとき（5問・10問・15問・20問）、または答え直しが終わったとき（成長段階1以上）`axisCalculator.js` の `diagnoseFromAxisScores` を実行（`details/current` の軸スコア・元素・タイプ・`convertedBig5Scores`、`users/{uid}.growthLevel`・`growthStage`、`personalityHistory`、初回は `generateCharacterDetails`。初めて幼少期に上がったときは `personalityMeta/current.pendingFirstDreamSelection`・`pendingCompatibilityUnlock`）
+- 古い版（`appVersion` なし）にアップデートを案内したとき `users/{uid}.updateNoticeAt` を更新
 - `big5Progress/current` を更新（レガシーBIG5回答・トリガー時）
 - `details/current` の `confirmedBig5Scores`, `analysis_level`, `sixPersonalities` を更新（レガシーBIG5 100問完了時）
 - `PersonalityStatsMetadata` を更新（レガシーBIG5 100問完了時・バックグラウンド）
@@ -343,6 +345,8 @@
 - `confirmedBig5Scores`（質問形式のBIG5診断（100問）のスコア。`analysis_level > 0` のときだけ使う）を優先して取得
 - 存在しない場合は `convertedBig5Scores`（バッジ診断の5軸スコアから変換したBIG5互換スコア）にフォールバック
 - いずれも存在しない場合はエラーを返す
+- `confirmedBig5Scores` を使わない人は、`users/{uid}` の成長段階（`growthLevelOfUser`。`growthLevel`、無ければ `growthStage` から換算）が幼少期（2）以上であることも条件。満たさなければスコアが無いのと同じ扱い
+- 自分か相手の条件を満たさなければ `{error: "BIG5データが不足しています"}` を返す（古い版のアプリは仮の元素の段階でもボタンを押せるため、サーバーでも止める）
 
 **スコア算出アルゴリズム（決定論的）:**
 
@@ -871,7 +875,8 @@ shared/functions/
     │   ├── axisCalculator.js         # 5軸スコアから元素・タイプ・BIG5を決めて保存（diagnoseFromAxisScores）・詳細生成トリガー
     │   ├── badgeQuestions.js         # バッジと質問（100問）の定義
     │   ├── badgeScoring.js           # 回答の採点（gpt-4o-mini）
-    │   ├── badgeState.js             # 質問の選び方・点数の反映・5軸スコアの計算
+    │   ├── badgeState.js             # 質問の選び方・点数の反映・5軸スコア・成長段階の計算
+    │   ├── growthLevel.js            # 成長段階（growthLevel）と古い版向けの growthStage の対応
     │   └── badgeStore.js             # personalityBadges/current の読み書き（startQuestion / handleAnswer）
     ├── prompts/
     │   ├── templates.js              # プロンプト（characterReply / activityDiary /
@@ -884,7 +889,8 @@ shared/functions/
         ├── firestoreCache.js         # 5分TTLのメモリキャッシュ
         ├── logger.js                 # ログヘルパー
         ├── memoryStore.js            # キャラクターの記憶・翌日のオープナー
-        └── sixPersonMeeting.js
+        ├── sixPersonMeeting.js
+        └── updateNotice.js           # 古い版へのアップデートの案内（generateCharacterReply）
 ```
 
 ---

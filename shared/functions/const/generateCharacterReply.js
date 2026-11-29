@@ -9,6 +9,7 @@ const {buildTraitReferenceBlock, CHAT_TRAIT_KEYS} = require("../src/utils/charac
 const {getMemory, formatMemoriesForPrompt} = require("../src/utils/memoryStore");
 const {handleAnswer} = require("../src/personality/badgeStore");
 const {isPremiumUser} = require("../src/utils/subscription");
+const {withUpdateNotice} = require("../src/utils/updateNotice");
 
 // 感情判定関数
 async function detectEmotion(openai, messageText) {
@@ -174,7 +175,7 @@ exports.generateCharacterReply = onCall(
         throw new HttpsError("permission-denied", "ユーザーIDが一致しません");
       }
       try {
-        const {characterId, userMessage, userId, chatHistory, meetingContext, openerContext, phase = 1} = data;
+        const {characterId, userMessage, userId, chatHistory, meetingContext, openerContext, phase = 1, appVersion} = data;
         console.log(`🔍 generateCharacterReply called: userId=${userId} characterId=${characterId} phase=${phase} msg="${userMessage?.substring(0,30)}"`);
         if (!characterId || !userMessage || !userId) {
           console.error(`❌ Missing params: characterId=${characterId} userId=${userId} userMessage=${userMessage}`);
@@ -337,7 +338,8 @@ exports.generateCharacterReply = onCall(
         const badgeResult = badge ? await badge.commit(reply) : null;
 
         return {
-          reply,
+          // 古い版（appVersion を送らない）には、1日1回アップデートの案内を添える
+          reply: await withUpdateNotice(db, userId, typeof appVersion === "string" ? appVersion.slice(0, 20) : "", reply),
           voiceUrl: "",
           badge: badgeResult,
         };

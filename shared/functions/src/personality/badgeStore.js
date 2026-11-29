@@ -103,12 +103,12 @@ async function handleAnswer(userId, userMessage, openai) {
       `score=${result.score} ready=${result.scoreReady} winding=${result.windingDown} topic=${result.topicChanged}`);
 
   let earned = null;
-  let diagnoseRounds = null;
+  let diagnoseLevel = null;
   let scored = active.scored === true;
   if (!scored && result.scoreReady) {
     const applied = applyScore(state, active, result, now);
     state = applied.state;
-    diagnoseRounds = applied.diagnose;
+    diagnoseLevel = applied.diagnose;
     scored = true;
     earned = {
       badgeKey,
@@ -141,10 +141,10 @@ async function handleAnswer(userId, userMessage, openai) {
 
   // 診断は返答の生成と並行して進める（キャラクター詳細の生成に時間がかかるため）
   let diagnosis = Promise.resolve(false);
-  if (diagnoseRounds) {
-    const scores = computeAxisScores(state, diagnoseRounds);
-    console.log(`🧮 バッジ診断 user=${userId} rounds=${diagnoseRounds} scores=${JSON.stringify(scores)}`);
-    diagnosis = diagnoseFromAxisScores(userId, scores, diagnoseRounds)
+  if (diagnoseLevel) {
+    const scores = computeAxisScores(state);
+    console.log(`🧮 バッジ診断 user=${userId} level=${diagnoseLevel} scores=${JSON.stringify(scores)}`);
+    diagnosis = diagnoseFromAxisScores(userId, scores, diagnoseLevel)
         .then(() => true)
         .catch((e) => {
           console.error('⚠️ バッジ診断エラー:', e);

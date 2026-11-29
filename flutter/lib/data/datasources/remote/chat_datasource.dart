@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import '../../models/badge_model.dart';
 import '../../models/post_model.dart';
 
@@ -169,6 +170,8 @@ class ChatDatasource {
       // プレミアムかどうか（AIのモデル選択）はサーバーが subscription/current から判定する
       'chatHistory': chatHistory,
       'phase': phase,
+      // バージョンを送らない古い版には、サーバーが返答でアップデートを案内する（updateNotice.js）
+      'appVersion': await _appVersion(),
     };
     if (meetingContext != null) {
       params['meetingContext'] = meetingContext;
@@ -312,4 +315,17 @@ class ChatDatasource {
       return snapshot.docs.map((doc) => PostModel.fromFirestore(doc)).toList();
     });
   }
+}
+
+String? _cachedAppVersion;
+
+/// アプリのバージョン（'3.15.0' など）。取れなければ 'unknown'（送ること自体が新しい版の目印）
+Future<String> _appVersion() async {
+  if (_cachedAppVersion != null) return _cachedAppVersion!;
+  try {
+    _cachedAppVersion = (await PackageInfo.fromPlatform()).version;
+  } catch (_) {
+    _cachedAppVersion = 'unknown';
+  }
+  return _cachedAppVersion!;
 }

@@ -87,8 +87,8 @@ class CharacterDetails {
   final String? element;
   final String? typeName;
   final String? personalityNarrative;
-  /// 成長ステージ: 0=赤ちゃん, 1=幼少期, 2=成人（users/{userId}.growthStage から取得）
-  final int growthStage;
+  /// 成長段階（0〜4。`growthLevelLabel` 参照）。users/{userId} から取得（`growthLevelFromUserData`）
+  final int growthLevel;
 
   CharacterDetails({
     required this.gender,
@@ -101,7 +101,7 @@ class CharacterDetails {
     this.element,
     this.typeName,
     this.personalityNarrative,
-    this.growthStage = 0,
+    this.growthLevel = 0,
   });
 
   factory CharacterDetails.fromMap(Map<String, dynamic> data) {
@@ -146,7 +146,7 @@ class CharacterDetails {
       element: data['element'] as String?,
       typeName: data['typeName'] as String?,
       personalityNarrative: data['personalityNarrative'] as String?,
-      // growthStage は users/{userId} ドキュメントから別途設定するため、ここではデフォルト0
+      // growthLevel は users/{userId} ドキュメントから別途設定するため、ここではデフォルト0
     );
   }
 
@@ -253,7 +253,7 @@ final userCharacterDetailsProvider =
       debugPrint('🎭 userCharacterDetailsProvider: detailsDoc not found');
       return null;
     }
-    final growthStage = (userDoc.data()?['growthStage'] as num?)?.toInt() ?? 0;
+    final growthLevel = growthLevelFromUserData(userDoc.data());
     final details = CharacterDetails.fromMap(detailsDoc.data()!);
     final detailsWithStage = CharacterDetails(
       gender: details.gender,
@@ -266,9 +266,9 @@ final userCharacterDetailsProvider =
       element: details.element,
       typeName: details.typeName,
       personalityNarrative: details.personalityNarrative,
-      growthStage: growthStage,
+      growthLevel: growthLevel,
     );
-    debugPrint('🎭 userCharacterDetailsProvider: growthStage=$growthStage element=${details.element}');
+    debugPrint('🎭 userCharacterDetailsProvider: growthLevel=$growthLevel element=${details.element}');
     return detailsWithStage;
   } catch (e) {
     debugPrint('🎭 userCharacterDetailsProvider: error - $e');
@@ -283,8 +283,8 @@ final characterImageProvider = FutureProvider<String?>((ref) async {
 
   // BIG5未診断かつ元素が決まる前（赤ちゃん）の場合は画像を変更しない
   if (details.analysisLevel == 0) {
-    final growthStage = ref.watch(growthStageProvider).valueOrNull ?? 0;
-    if (growthStage < 1) return null;
+    final growthLevel = ref.watch(growthLevelProvider).valueOrNull ?? 0;
+    if (growthLevel < kProvisionalLevel) return null;
   }
 
   // 性別を取得

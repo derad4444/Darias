@@ -93,10 +93,10 @@ class Big5Datasource {
       await batch.commit();
     }
 
-    // growthStage を0にリセット
+    // 成長段階を0にリセット（growthStage は古い版のアプリが読むので両方戻す）
     await _firestore
         .collection('users')
         .doc(userId)
-        .update({'growthStage': 0});
+        .update({'growthStage': 0, 'growthLevel': 0});
   }
 }

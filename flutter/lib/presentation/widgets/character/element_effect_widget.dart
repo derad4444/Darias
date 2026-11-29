@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/constants/growth_level.dart';
 import '../../../presentation/providers/theme_provider.dart';
 
 enum ElementType {
@@ -39,20 +40,26 @@ ElementType? elementTypeFromString(String? element) {
   }
 }
 
-/// 成長段階（0=赤ちゃん 1=幼少期 2=大人）・element・gender から画像のローカルアセットパスを返す
+/// 成長段階（growthLevel 0〜4）・element・gender から画像のローカルアセットパスを返す
+///
+/// 新しい段階の画像がアプリに入るまでは、1つ下の段階の画像で代わりに出す
+/// （`kHasProvisionalBabyImages`・`kHasYouthImages`）
 String characterGrowthAssetPath({
-  required int growthStage,
+  required int growthLevel,
   required String? element,
   required String? gender,
 }) {
-  if (growthStage < 1 || element == null) {
-    return 'assets/images/character_growth/赤ちゃん.png';
-  }
-  if (growthStage < 2) {
-    return 'assets/images/character_growth/幼少期_$element.png';
-  }
+  const dir = 'assets/images/character_growth';
   final g = gender == '男性' ? '男性' : '女性';
-  return 'assets/images/character_growth/成人_${g}_$element.png';
+  if (growthLevel < kProvisionalLevel || element == null) return '$dir/赤ちゃん.png';
+  if (growthLevel < kUnlockLevel) {
+    return kHasProvisionalBabyImages ? '$dir/赤ちゃん_$element.png' : '$dir/赤ちゃん.png';
+  }
+  if (growthLevel < 3 || (growthLevel < kMaxGrowthLevel && !kHasYouthImages)) {
+    return '$dir/幼少期_$element.png';
+  }
+  if (growthLevel < kMaxGrowthLevel) return '$dir/少年期_${g}_$element.png';
+  return '$dir/成人_${g}_$element.png';
 }
 
 class ElementEffectWidget extends StatefulWidget {

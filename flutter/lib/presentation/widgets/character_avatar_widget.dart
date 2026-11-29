@@ -29,7 +29,7 @@ class CharacterAvatarWidget extends ConsumerWidget {
 
     // 自分のアバター: 成長段階をリアルタイム取得
     if (userId == currentUserId) {
-      final growthStage = ref.watch(growthStageProvider).valueOrNull ?? 0;
+      final growthLevel = ref.watch(growthLevelProvider).valueOrNull ?? 0;
       final detailsAsync = ref.watch(characterDetailsProvider);
       return detailsAsync.when(
         loading: () => _FallbackAvatar(
@@ -46,7 +46,7 @@ class CharacterAvatarWidget extends ConsumerWidget {
         ),
         data: (details) {
           final assetPath = characterGrowthAssetPath(
-            growthStage: growthStage,
+            growthLevel: growthLevel,
             element: details?.element,
             gender: details?.gender,
           );
@@ -55,7 +55,7 @@ class CharacterAvatarWidget extends ConsumerWidget {
       );
     }
 
-    // フレンドなど他ユーザーのアバター: element の有無で赤ちゃん or 幼少期
+    // フレンドなど他ユーザーのアバター: その人の成長段階の画像
     final detailsAsync = ref.watch(userCharacterDetailsProvider(userId));
     return detailsAsync.when(
       loading: () => _FallbackAvatar(
@@ -71,11 +71,12 @@ class CharacterAvatarWidget extends ConsumerWidget {
         textColor: fallbackTextColor,
       ),
       data: (details) {
-        // growthStage が未設定(0)でも element があれば幼少期以上として扱う
-        int stage = details?.growthStage ?? 0;
-        if (stage == 0 && details?.element != null) stage = 1;
+        // 段階が0（未設定）でも element があれば、旧方式（回数制）で元素が決まった人なので幼少期として扱う
+        // （新方式では元素が決まるのは段階1から。段階1の人は growthLevel=1 が入っている）
+        int level = details?.growthLevel ?? 0;
+        if (level == 0 && details?.element != null) level = kUnlockLevel;
         final assetPath = characterGrowthAssetPath(
-          growthStage: stage,
+          growthLevel: level,
           element: details?.element,
           gender: details?.gender,
         );

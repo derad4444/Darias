@@ -359,7 +359,8 @@ class _CharacterDetailBody extends ConsumerWidget {
     final big5AnalysisAsync = detail.personalityKey != null
         ? ref.watch(big5AnalysisDataProvider(detail.personalityKey!))
         : const AsyncValue<Big5AnalysisData?>.data(null);
-    final growthStage = ref.watch(growthStageProvider).valueOrNull ?? 0;
+    final growthLevel = ref.watch(growthLevelProvider).valueOrNull ?? 0;
+    final badges = ref.watch(badgeStateProvider).valueOrNull ?? const BadgeState();
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
@@ -384,7 +385,7 @@ class _CharacterDetailBody extends ConsumerWidget {
 
               // キャラクター画像（成長段階）
               _CharacterImage(
-                growthStage: growthStage,
+                growthLevel: growthLevel,
                 element: detail.element,
                 gender: detail.gender,
               ),
@@ -406,8 +407,8 @@ class _CharacterDetailBody extends ConsumerWidget {
 
               const SizedBox(height: 16),
 
-              // Big5解析セクション（元素が決まってから表示）
-              if (growthStage >= 1 && detail.element != null)
+              // Big5解析セクション（幼少期から表示。仮の元素の段階では下の鍵のカードにまとめる）
+              if (growthLevel >= kUnlockLevel && detail.element != null)
                 big5AnalysisAsync.when(
                   data: (analysisData) => _Big5AnalysisSection(
                     textColor: textColor,
@@ -434,6 +435,9 @@ class _CharacterDetailBody extends ConsumerWidget {
                   detail: detail,
                   textColor: textColor,
                   accentColor: accentColor,
+                  // 仮の元素の段階は軽く見せる（上から3つだけ。残り・夢・詳しい解析は幼少期から）
+                  previewOnly: growthLevel == kProvisionalLevel,
+                  remainingToUnlock: badges.questionsToReach(kUnlockLevel),
                 ),
               ),
 
@@ -454,12 +458,12 @@ class _CharacterDetailBody extends ConsumerWidget {
 /// キャラクター画像ウィジェット
 /// キャラクター成長段階画像ウィジェット
 class _CharacterImage extends StatelessWidget {
-  final int growthStage;
+  final int growthLevel;
   final String? element;
   final String? gender;
 
   const _CharacterImage({
-    required this.growthStage,
+    required this.growthLevel,
     required this.element,
     required this.gender,
   });
@@ -467,11 +471,11 @@ class _CharacterImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final assetPath = characterGrowthAssetPath(
-      growthStage: growthStage,
+      growthLevel: growthLevel,
       element: element,
       gender: gender,
     );
-    final elementType = growthStage >= 1 ? elementTypeFromString(element) : null;
+    final elementType = growthLevel >= kProvisionalLevel ? elementTypeFromString(element) : null;
 
     return SizedBox(
       width: 220,
@@ -506,10 +510,18 @@ class _TraitTabsSection extends StatefulWidget {
   final Color textColor;
   final Color accentColor;
 
+  /// 仮の元素の段階。並びの上から [kPreviewTraitRows] 行だけ見せ、残りは鍵のカードにする
+  final bool previewOnly;
+
+  /// 幼少期（全部見られる段階）まであと何問か
+  final int remainingToUnlock;
+
   const _TraitTabsSection({
     required this.detail,
     required this.textColor,
     required this.accentColor,
+    this.previewOnly = false,
+    this.remainingToUnlock = 0,
   });
 
   @override
@@ -522,6 +534,11 @@ class _TraitTabsSectionState extends State<_TraitTabsSection> {
   @override
   Widget build(BuildContext context) {
     final detail = widget.detail;
+
+    // 仮の元素の段階で属性がまだ届いていない（作っている途中）ときも、夢は出さず鍵のカードだけにする
+    if (widget.previewOnly && detail.traitValues.isEmpty) {
+      return _LockedTraitsCard(textColor: widget.textColor, remaining: widget.remainingToUnlock);
+    }
 
     // 性格が確定する前は属性が無い。夢の行だけ従来どおり出す（夢も無ければ行ごと隠れる）
     if (detail.traitValues.isEmpty) {
@@ -549,8 +566,14 @@ class _TraitTabsSectionState extends State<_TraitTabsSection> {
         if (isCaution && !hasCaution)
           const _TraitPlaceholder()
         else
-          for (final (positiveKey, cautionKey) in kTraitPairs)
+          for (final (positiveKey, cautionKey)
+              in widget.previewOnly ? kTraitPairs.take(kPreviewTraitRows) : kTraitPairs)
             _buildPairRow(positiveKey, cautionKey),
+        if (widget.previewOnly)
+          _LockedTraitsCard(
+            textColor: widget.textColor,
+            remaining: widget.remainingToUnlock,
+          ),
       ],
     );
   }
@@ -611,6 +634,50 @@ class _TraitTabsSectionState extends State<_TraitTabsSection> {
       reason: detail.traitReasons[key] ?? '',
       textColor: widget.textColor,
       dark: dark,
+    );
+  }
+}
+
+/// 仮の元素の段階で見せる、得意・好き／苦手・注意の行の数（画面の並びの上から）
+const int kPreviewTraitRows = 3;
+
+/// 仮の元素の段階で、残りの項目・夢・詳しい解析の代わりに出す鍵のカード
+class _LockedTraitsCard extends StatelessWidget {
+  final Color textColor;
+  final int remaining;
+
+  const _LockedTraitsCard({required this.textColor, required this.remaining});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        children: [
+          Icon(Icons.lock_outline, color: textColor.withValues(alpha: 0.8), size: 22),
+          const SizedBox(height: 6),
+          Text(
+            'ほかの項目・夢・性格の詳しい解析は\n幼少期になると見られるよ',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, height: 1.5, color: textColor),
+          ),
+          if (remaining > 0) ...[
+            const SizedBox(height: 4),
+            Text(
+              'あと$remaining問',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: textColor.withValues(alpha: 0.7)),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -1397,19 +1464,25 @@ class _PersonalityTypeCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final growthStage = ref.watch(growthStageProvider).valueOrNull ?? 0;
-    final hasType = growthStage >= 1 && detail.element != null && detail.typeName != null;
-    final answered = ref.watch(badgeStateProvider).valueOrNull?.answeredCountOfRound(1) ?? 0;
+    final growthLevel = ref.watch(growthLevelProvider).valueOrNull ?? 0;
+    final hasType = growthLevel >= kProvisionalLevel && detail.element != null && detail.typeName != null;
+    final badges = ref.watch(badgeStateProvider).valueOrNull ?? const BadgeState();
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: hasType ? _buildTypeCard() : _buildProgressCard(answered),
+      child: hasType
+          ? _buildTypeCard(
+              provisional: isProvisionalLevel(growthLevel),
+              remaining: badges.questionsToReach(kUnlockLevel),
+            )
+          : _buildProgressCard(badges.progressToNextLevel(0)),
     );
   }
 
-  Widget _buildTypeCard() {
+  /// [provisional] は仮の元素の段階。タイプ名に「（仮）」を付け、はっきりするまでの問題数を添える
+  Widget _buildTypeCard({required bool provisional, required int remaining}) {
     final element = detail.element!;
-    final typeName = detail.typeName!;
+    final typeName = provisional ? '${detail.typeName!}（仮）' : detail.typeName!;
     final elementColor = _elementColors[element] ?? const Color(0xFF9E9E9E);
     final description = detail.axisScores != null
         ? _generateDescription(detail.axisScores!, element)
@@ -1460,6 +1533,18 @@ class _PersonalityTypeCard extends ConsumerWidget {
                         color: textColor.withValues(alpha: 0.8),
                       ),
                     ),
+                    if (provisional && remaining > 0) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'あと$remaining問で元素がはっきりするよ',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: textColor.withValues(alpha: 0.85),
+                        ),
+                      ),
+                    ],
                     if (detail.personalityNarrative != null) ...[
                       Divider(color: textColor.withValues(alpha: 0.2), height: 20),
                       Text(
@@ -1478,8 +1563,9 @@ class _PersonalityTypeCard extends ConsumerWidget {
     );
   }
 
+  /// 元素が決まる前（赤ちゃん）。5軸のうち何軸答えたか（5軸そろうと仮の元素が決まる）
   Widget _buildProgressCard(int answered) {
-    const total = 10;
+    const total = kQuestionsPerLevel;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),

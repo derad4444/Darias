@@ -10,6 +10,7 @@ import '../../providers/theme_provider.dart';
 import '../../providers/friend_provider.dart';
 import '../../providers/subscription_provider.dart';
 import '../../providers/character_provider.dart';
+import '../../providers/badge_provider.dart';
 import '../../widgets/character_avatar_widget.dart';
 import '../../widgets/ads/screen_banner.dart';
 import '../../../data/services/ad_service.dart';
@@ -86,6 +87,9 @@ class _CompatibilityScreenState extends ConsumerState<CompatibilityScreen>
   String? _processingCategoryKey;
   String? _errorMessage;
   bool _isStale = false;
+
+  /// 相性診断の解放の演出を出したか（1回の表示で何度も出さない）
+  bool _unlockCelebrated = false;
 
   /// Firestoreリロードを待たず即時反映するローカルステート
   final Set<String> _localUnlocked = {};
@@ -452,7 +456,24 @@ class _CompatibilityScreenState extends ConsumerState<CompatibilityScreen>
     // どちらかまだロード中の場合はボタンを活性にしておく（false alertを避ける）
     final big5DataLoaded = !ref.watch(characterDetailsProvider).isLoading &&
         !friendDetailsAsync.isLoading;
-    final big5Ready = !big5DataLoaded || (myBig5Done && friendBig5Done);
+    // 相性診断は自分と相手の両方が幼少期（growthLevel 2）になってから。仮の元素の段階では元素がまだ変わるため
+    // （旧方式で性格が確定した人・段階の項目が無い人は growthLevelFromUserData が幼少期以上に換算する）
+    final myLevel = ref.watch(growthLevelProvider).valueOrNull ?? 0;
+    final friendLevel = friendDetails?.growthLevel ?? 0;
+    final myLegacy = (myDetails?.analysisLevel ?? 0) > 0;
+    final friendLegacy = (friendDetails?.analysisLevel ?? 0) > 0;
+    final myGrown = myLegacy || myLevel >= kUnlockLevel;
+    final friendGrown = friendLegacy || friendLevel >= kUnlockLevel;
+    final big5Ready = !big5DataLoaded || (myBig5Done && friendBig5Done && myGrown && friendGrown);
+    final myRemaining = (ref.watch(badgeStateProvider).valueOrNull ?? const BadgeState())
+        .questionsToReach(kUnlockLevel);
+
+    // 幼少期に上がってから初めて開いたときに、解放の演出を出す
+    final pendingUnlock = ref.watch(pendingCompatibilityUnlockProvider).valueOrNull ?? false;
+    if (pendingUnlock && myGrown && !_unlockCelebrated) {
+      _unlockCelebrated = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showUnlockCelebration(accentColor));
+    }
 
     return Scaffold(
       extendBodyBehindAppBar: true,
@@ -563,7 +584,7 @@ class _CompatibilityScreenState extends ConsumerState<CompatibilityScreen>
                       const SizedBox(height: 16),
                     ],
 
-                    // BIG5未完了の場合の案内（データロード完了後のみ表示）
+                    // まだ使えない場合の案内（データロード完了後のみ表示）
                     if (big5DataLoaded && !big5Ready) ...[
                       Container(
                         margin: const EdgeInsets.only(bottom: 16),
@@ -575,15 +596,15 @@ class _CompatibilityScreenState extends ConsumerState<CompatibilityScreen>
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.info_outline, color: Colors.orange, size: 18),
+                            const Icon(Icons.lock_outline, color: Colors.orange, size: 18),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                (!myBig5Done && !friendBig5Done)
-                                    ? '診断には自分と${friend.displayName}さん双方の性格解析が必要です。ホーム画面のバッジの質問に答えて、第1弾のバッジを集めてください'
-                                    : !myBig5Done
-                                        ? '診断にはあなたの性格解析が必要です。ホーム画面のバッジの質問に答えて、第1弾のバッジを集めてください'
-                                        : '診断には${friend.displayName}さんの性格解析完了が必要です',
+                                !myGrown || !myBig5Done
+                                    ? '相性診断は、あなたのキャラクターが幼少期になるとひらきます。ホーム画面のバッジの質問に答えてください'
+                                        '${myRemaining > 0 ? '（あと$myRemaining問）' : ''}'
+                                        '${!friendGrown || !friendBig5Done ? '。${friend.displayName}さんも幼少期になると見られます' : ''}'
+                                    : '${friend.displayName}さんのキャラクターが幼少期になると見られます',
                                 style: const TextStyle(fontSize: 12),
                               ),
                             ),
@@ -686,6 +707,71 @@ class _CompatibilityScreenState extends ConsumerState<CompatibilityScreen>
 
   bool get _isAllUnlocked =>
       kCompatibilityCategories.every((c) => _isUnlocked(c.key));
+
+  /// 幼少期に上がって相性診断がひらいたときの演出（1回だけ。出したらフラグを戻す）
+  Future<void> _showUnlockCelebration(Color accentColor) async {
+    if (!mounted) return;
+    unawaited(clearCompatibilityUnlock(ref));
+    await showGeneralDialog(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: '相性診断がひらいた',
+      barrierColor: Colors.black.withValues(alpha: 0.6),
+      transitionDuration: const Duration(milliseconds: 500),
+      pageBuilder: (ctx, anim, secAnim) => const SizedBox.shrink(),
+      transitionBuilder: (ctx, anim, secAnim, _) {
+        final curved = CurvedAnimation(parent: anim, curve: Curves.elasticOut);
+        return Opacity(
+          opacity: anim.value.clamp(0.0, 1.0),
+          child: Center(
+            child: ScaleTransition(
+              scale: curved,
+              child: Material(
+                color: Colors.transparent,
+                child: Container(
+                  width: 280,
+                  padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(color: accentColor.withValues(alpha: 0.5), blurRadius: 24),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _UnlockIcon(color: accentColor),
+                      const SizedBox(height: 16),
+                      const Text(
+                        '相性診断がひらいた！',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF333333)),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'キャラクターが幼少期になったので、\nフレンドとの相性を診断できるようになったよ',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 13, height: 1.5, color: Color(0xFF666666)),
+                      ),
+                      const SizedBox(height: 20),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          style: FilledButton.styleFrom(backgroundColor: accentColor),
+                          child: const Text('診断してみる'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   // ─────────────────────────────────────────
   // アバター行
@@ -1075,6 +1161,43 @@ class _LabeledAvatar extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
         ),
       ],
+    );
+  }
+}
+
+
+/// 鍵が開くアイコン（閉じた鍵 → 開いた鍵に切り替わる）
+class _UnlockIcon extends StatefulWidget {
+  final Color color;
+
+  const _UnlockIcon({required this.color});
+
+  @override
+  State<_UnlockIcon> createState() => _UnlockIconState();
+}
+
+class _UnlockIconState extends State<_UnlockIcon> {
+  bool _open = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.delayed(const Duration(milliseconds: 600), () {
+      if (mounted) setState(() => _open = true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 350),
+      transitionBuilder: (child, anim) => ScaleTransition(scale: anim, child: child),
+      child: Icon(
+        _open ? Icons.lock_open_rounded : Icons.lock_rounded,
+        key: ValueKey(_open),
+        size: 56,
+        color: widget.color,
+      ),
     );
   }
 }

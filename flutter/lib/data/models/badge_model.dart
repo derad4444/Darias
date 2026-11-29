@@ -49,6 +49,27 @@ class BadgeState {
 
   /// 今集めている弾（第1弾が終わったら第2弾）
   int get currentRound => isRoundComplete(1) ? 2 : 1;
+
+  /// 軸ごとの回答数
+  Map<String, int> get answeredCountsByAxis {
+    final counts = {for (final a in kBadgeAxes) a: 0};
+    for (final k in answeredSlots) {
+      final parts = k.split('_'); // r1_energy_a
+      if (parts.length == 3 && counts.containsKey(parts[1])) counts[parts[1]] = counts[parts[1]]! + 1;
+    }
+    return counts;
+  }
+
+  /// 次の成長段階に向けた進み具合（0〜5）。[level] は今の成長段階
+  ///
+  /// 段階は「5軸それぞれの回答数のうち、いちばん少ない数」で決まるので、
+  /// 次の段階に必要な数（level+1問）に届いた軸の数を返す
+  int progressToNextLevel(int level) =>
+      answeredCountsByAxis.values.where((c) => c > level).length;
+
+  /// 成長段階 [level] になるまでに、あと何問答えればよいか（各軸 level 問ずつ必要）
+  int questionsToReach(int level) => answeredCountsByAxis.values
+      .fold(0, (sum, c) => sum + (c < level ? level - c : 0));
 }
 
 /// 出す質問

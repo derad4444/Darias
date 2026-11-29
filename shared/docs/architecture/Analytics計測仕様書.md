@@ -1,7 +1,7 @@
 # Analytics計測仕様書
 
 **作成日**: 2026-08-19
-**最終更新日**: 2026-10-11（タブを開いたときの `screen_view` を追加。自分会議はロック中を `meeting_locked` で分ける。2026-10-07: 成長段階・進捗の区分をバッジ診断の回答数と `users/{uid}.growthStage` に合わせた）
+**最終更新日**: 2026-11-30（成長5段階: `growth_stage` を `users/{uid}.growthLevel` の5段階にし、`badge_bucket` を5問ごとに区切った。`element` は仮の元素の段階から送る。自分会議のロックは幼少期まで）。2026-10-11（タブを開いたときの `screen_view` を追加。自分会議はロック中を `meeting_locked` で分ける。2026-10-07: 成長段階・進捗の区分をバッジ診断の回答数と `users/{uid}.growthStage` に合わせた）
 **対象プラットフォーム**: Flutter（iOS / Android / Web）
 
 ---
@@ -96,7 +96,7 @@ Firebase Analytics を用いて、ユーザーの**離脱箇所**と**継続利�
 
 #### タブの `screen_view` の補足
 - 下のタブは `IndexedStack` で切り替えていてルート遷移にならないため、`FirebaseAnalyticsObserver` では記録されない。タブが変わったときに `logTabView()` で送る
-- **自分会議のタブは、性格タイプが決まる前（`growthStage < 1`）のロック中は `meeting_locked`、ロックが外れていれば `meeting`** として送る。ロック画面で止まっている人と、会議を始められる人を分けて数えるため
+- **自分会議のタブは、幼少期になる前（`growthLevel < 2`。10問未満）のロック中は `meeting_locked`、ロックが外れていれば `meeting`** として送る。ロック画面で止まっている人と、会議を始められる人を分けて数えるため
 - 起動直後のホームはルート `main` の `screen_view` で数えるので、タブの `home` は他のタブから戻ったときだけ送られる
 
 #### `chat_message_sent` の補足
@@ -137,14 +137,14 @@ Firebase Analytics を用いて、ユーザーの**離脱箇所**と**継続利�
 ## ユーザープロパティ
 
 `main_shell_screen.dart` の `_syncAnalyticsSegment()` が設定する。
-初回はポストフレームで1度、以降は `growthStageProvider` / `badgeStateProvider` /
+初回はポストフレームで1度、以降は `growthLevelProvider` / `badgeStateProvider` /
 `characterDetailsProvider` / `effectiveIsPremiumProvider` の変化に `ref.listen` で追従する。
 
 | プロパティ | 値 | 由来 |
 |-----------|-----|------|
-| `element` | 炎 / 風 / 雷 / 光 / 水 / 土 / 氷 / 闇 / 無 / `unknown` | `characterDetailsProvider` の `element`。`growthStage` が 0（赤ちゃん）のあいだは未確定のため `unknown` |
-| `growth_stage` | `baby` / `child` / `adult` | `growthStageProvider`（`users/{uid}.growthStage` の 0 / 1 / 2） |
-| `badge_bucket` | `0` / `1-9` / `10-19` / `20` | バッジ診断で答えた質問の数（`badgeStateProvider` の `answeredSlots` の数） |
+| `element` | 炎 / 風 / 雷 / 光 / 水 / 土 / 氷 / 闇 / 無 / `unknown` | `characterDetailsProvider` の `element`。`growthLevel` が 0（元素が決まる前）のあいだは `unknown`。仮の元素の段階（1）から元素を送る |
+| `growth_stage` | `baby` / `baby_provisional` / `child` / `youth` / `adult` | `growthLevelProvider`（`users/{uid}.growthLevel` の 0〜4。無ければ `growthStage` から換算） |
+| `badge_bucket` | `0` / `1-4` / `5-9` / `10-14` / `15-19` / `20` | バッジ診断で答えた質問の数（`badgeStateProvider` の `answeredSlots` の数） |
 | `is_premium` | `true` / `false` | `effectiveIsPremiumProvider` |
 
 ---
@@ -155,13 +155,13 @@ Firebase Analytics を用いて、ユーザーの**離脱箇所**と**継続利�
 
 | メソッド | 区分 |
 |---------|------|
-| `badgeBucket(int)` | `0` / `1-9` / `10-19` / `20` |
-| `growthStageName(int)` | `baby`(0) / `child`(1) / `adult`(2) |
+| `badgeBucket(int)` | `0` / `1-4` / `5-9` / `10-14` / `15-19` / `20` |
+| `growthLevelName(int)` | `baby`(0) / `baby_provisional`(1) / `child`(2) / `youth`(3) / `adult`(4) |
 
-`badgeBucket` の境界 10 / 20 は、バッジ診断の第1弾（10問）・第2弾（20問）がそろう数と揃えている
-（[性格解析仕様書のバッジ診断](../functions/性格解析仕様書.md#バッジ診断)）。
-`growthStageName` は `users/{uid}.growthStage` の値をそのまま名前にしたもので、
-`presentation/widgets/character/element_effect_widget.dart` の `characterGrowthAssetPath()`（赤ちゃん / 幼少期 / 成人の切り替え）と同じ段階を表す。
+`badgeBucket` の境界 5 / 10 / 15 / 20 は、成長段階が上がる問題数（5問ごと）と揃えている
+（[性格解析仕様書の成長段階](../functions/性格解析仕様書.md#成長段階)）。ただし答えた数の合計で区切るので、同じ軸に続けて答えた人は区分と段階がずれることがある。
+`growthLevelName` は `users/{uid}.growthLevel` の値（赤ちゃん / 仮の元素の赤ちゃん / 幼少期 / 少年期 / 大人）を名前にしたもので、
+`presentation/widgets/character/element_effect_widget.dart` の `characterGrowthAssetPath()` と同じ段階を表す。
 
 ---
 

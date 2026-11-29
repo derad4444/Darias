@@ -178,18 +178,18 @@ class AnalyticsService {
   /// 元素・成長段階・課金状態のセグメントを更新する。
   ///
   /// [element] は「炎」「水」などの元素名。未確定なら null を渡す。
-  /// [growthStage] は成長段階（0=赤ちゃん 1=幼少期 2=大人）。
+  /// [growthLevel] は成長段階（0〜4。`growth_level.dart`）。
   /// [badgeAnswered] はバッジ診断の質問に答えた数（0〜20）。
   Future<void> setUserSegment({
     String? element,
-    int? growthStage,
+    int? growthLevel,
     int? badgeAnswered,
     bool? isPremium,
   }) async {
     await _guard(() async {
-      if (element != null || growthStage != null) {
-        // 元素は赤ちゃんのうちは未確定なので unknown 扱いにする
-        final decided = (growthStage == null || growthStage >= 1);
+      if (element != null || growthLevel != null) {
+        // 元素は決まる前（段階0）は unknown 扱いにする（仮の元素の段階からは元素を送る）
+        final decided = (growthLevel == null || growthLevel >= 1);
         await _analytics.setUserProperty(
           name: 'element',
           value: (decided && element != null && element.isNotEmpty)
@@ -197,10 +197,10 @@ class AnalyticsService {
               : 'unknown',
         );
       }
-      if (growthStage != null) {
+      if (growthLevel != null) {
         await _analytics.setUserProperty(
           name: 'growth_stage',
-          value: growthStageName(growthStage),
+          value: growthLevelName(growthLevel),
         );
       }
       if (badgeAnswered != null) {
@@ -222,20 +222,24 @@ class AnalyticsService {
   // 区分（バケット）の定義
   // ---------------------------------------------------------------------------
 
-  /// バッジ診断で答えた数の区分。第1弾（10問）・第2弾（20問）の境界と揃えている。
+  /// バッジ診断で答えた数の区分。成長段階の境界（5問ごと）と揃えている。
   @visibleForTesting
   static String badgeBucket(int count) {
     if (count <= 0) return '0';
-    if (count < 10) return '1-9';
-    if (count < 20) return '10-19';
+    if (count < 5) return '1-4';
+    if (count < 10) return '5-9';
+    if (count < 15) return '10-14';
+    if (count < 20) return '15-19';
     return '20';
   }
 
-  /// 成長段階の名前。`users/{uid}.growthStage` の 0 / 1 / 2 に対応する。
+  /// 成長段階の名前。`users/{uid}.growthLevel` の 0〜4 に対応する。
   @visibleForTesting
-  static String growthStageName(int growthStage) {
-    if (growthStage < 1) return 'baby';
-    if (growthStage < 2) return 'child';
+  static String growthLevelName(int growthLevel) {
+    if (growthLevel < 1) return 'baby';
+    if (growthLevel < 2) return 'baby_provisional';
+    if (growthLevel < 3) return 'child';
+    if (growthLevel < 4) return 'youth';
     return 'adult';
   }
 

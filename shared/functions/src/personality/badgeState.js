@@ -45,6 +45,32 @@ function isRoundComplete(state, round) {
   return slotsOfRound(round).every((k) => state.slots[k]);
 }
 
+// 成長段階の上限（4=大人。各軸4問）
+const MAX_GROWTH_LEVEL = 4;
+
+/** 軸ごとの回答数（採点できた枠の数） */
+function answeredCountsByAxis(state) {
+  const counts = Object.fromEntries(AXES.map((a) => [a, 0]));
+  for (const round of [1, 2]) {
+    for (const k of slotsOfRound(round)) {
+      const e = state.slots[k];
+      if (e && typeof e.score === 'number') counts[BADGES[badgeOfSlot(k)].axis] += 1;
+    }
+  }
+  return counts;
+}
+
+/**
+ * バッジの回答から決まる成長段階（0〜4）
+ * 5軸それぞれの回答数のうち、いちばん少ない数。5問・10問・15問・20問で上がる
+ * 0=赤ちゃん 1=仮の元素の赤ちゃん 2=幼少期 3=少年期 4=大人
+ * 設計: shared/docs/functions/成長5段階_設計書.md
+ */
+function growthLevelOf(state) {
+  const counts = answeredCountsByAxis(state);
+  return Math.min(MAX_GROWTH_LEVEL, ...AXES.map((a) => counts[a]));
+}
+
 /** 回答中の状態が今も有効か */
 function isActiveFresh(active, now) {
   if (!active) return false;
@@ -101,11 +127,19 @@ function retakeOpenSlots(state) {
       .filter((k) => !answers[k]);
 }
 
-/** 未回答の枠（第1弾が終わるまで第2弾は出さない） */
+/**
+ * 未回答の枠（第1弾が終わるまで第2弾は出さない）
+ * 回答数がいちばん少ない軸の枠だけを返す。5問ごとに成長するので、各バッジの1問目を
+ * 先に全部出す（同じ軸に2問続けて答えても段階は上がらない）
+ */
 function openSlots(state) {
+  const counts = answeredCountsByAxis(state);
   for (const round of [1, 2]) {
     const open = slotsOfRound(round).filter((k) => !state.slots[k]);
-    if (open.length > 0) return open;
+    if (open.length === 0) continue;
+    const axisOf = (k) => BADGES[badgeOfSlot(k)].axis;
+    const fewest = Math.min(...open.map((k) => counts[axisOf(k)]));
+    return open.filter((k) => counts[axisOf(k)] === fewest);
   }
   return [];
 }
@@ -232,7 +266,8 @@ function applyQuestionStart(state, plan, now) {
 
 /**
  * 採点できた回答を状態に保存する
- * @return {{state: object, diagnose: number|null}} diagnose は診断に使う弾の数（1 or 2）。診断しないなら null
+ * @return {{state: object, diagnose: number|null}} diagnose は性格を計算し直すときの成長段階（1〜4）。
+ *   段階が上がったとき・答え直しが終わったとき（段階1以上）に返す。計算し直さないなら null
  */
 function applyScore(state, active, result, now) {
   const next = JSON.parse(JSON.stringify(state));
@@ -249,6 +284,7 @@ function applyScore(state, active, result, now) {
   delete next.assigned[assignKey(active.slotKey, active.isRetake)];
 
   let diagnose = null;
+  const prevLevel = growthLevelOf(next);
   if (active.isRetake) {
     if (!next.retake || next.retake.badge !== badgeOfSlot(active.slotKey)) {
       next.retake = {badge: badgeOfSlot(active.slotKey), answers: {}};
@@ -258,18 +294,15 @@ function applyScore(state, active, result, now) {
     if (retakeOpenSlots(next).length === 0) {
       for (const [k, v] of Object.entries(next.retake.answers)) next.slots[k] = v;
       next.retake = null;
-      if (isRoundComplete(next, 1)) diagnose = isRoundComplete(next, 2) ? 2 : 1;
+      const level = growthLevelOf(next);
+      if (level >= 1) diagnose = level;
     }
   } else {
     next.slots[active.slotKey] = entry;
-    if (round === 1 && !next.round1CompletedAt && isRoundComplete(next, 1)) {
-      next.round1CompletedAt = now;
-      diagnose = 1;
-    }
-    if (round === 2 && !next.round2CompletedAt && isRoundComplete(next, 2)) {
-      next.round2CompletedAt = now;
-      diagnose = 2;
-    }
+    if (round === 1 && !next.round1CompletedAt && isRoundComplete(next, 1)) next.round1CompletedAt = now;
+    if (round === 2 && !next.round2CompletedAt && isRoundComplete(next, 2)) next.round2CompletedAt = now;
+    const level = growthLevelOf(next);
+    if (level > prevLevel) diagnose = level;
   }
   return {state: next, diagnose};
 }
@@ -277,10 +310,11 @@ function applyScore(state, active, result, now) {
 /**
  * バッジの回答から5軸スコアを計算する（-1.0〜+1.0）
  * 軸スコア = その軸の回答の score の平均 ÷ 2
+ * 答えた枠はすべて使う（第2弾は第1弾がそろってから出すので、段階に応じて5〜20問になる）
  * @param {object} state 状態
- * @param {number} rounds 使う弾の数（1 なら第1弾の10枠、2 なら20枠）
+ * @param {number} rounds 使う弾の数（既定は2＝答えた枠すべて）
  */
-function computeAxisScores(state, rounds) {
+function computeAxisScores(state, rounds = 2) {
   const sums = Object.fromEntries(AXES.map((a) => [a, 0]));
   const counts = Object.fromEntries(AXES.map((a) => [a, 0]));
   for (let round = 1; round <= rounds; round++) {
@@ -311,6 +345,8 @@ module.exports = {
   normalizeState,
   toMillis,
   isRoundComplete,
+  MAX_GROWTH_LEVEL,
+  growthLevelOf,
   isActiveFresh,
   planQuestion,
   applyQuestionStart,

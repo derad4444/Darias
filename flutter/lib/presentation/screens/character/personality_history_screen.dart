@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/constants/growth_level.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../widgets/character/element_effect_widget.dart';
@@ -14,8 +15,8 @@ class PersonalityHistoryRecord {
   final String? typeName;
   final String? gender;
 
-  /// 記録した時点の成長段階（0=赤ちゃん 1=幼少期 2=大人）
-  final int growthStage;
+  /// 記録した時点の成長段階（0〜4。`growth_level.dart`）
+  final int growthLevel;
   final DateTime recordedAt;
 
   const PersonalityHistoryRecord({
@@ -23,13 +24,23 @@ class PersonalityHistoryRecord {
     this.element,
     this.typeName,
     this.gender,
-    required this.growthStage,
+    required this.growthLevel,
     required this.recordedAt,
   });
 
-  bool get isBabyStage => growthStage < 1;
+  bool get isBabyStage => growthLevel < kProvisionalLevel;
 
-  /// 回数制の頃の記録は growthStage を持たず signalCount だけなので、そこから求める
+  /// 仮の元素の段階で記録したもの
+  bool get isProvisional => isProvisionalLevel(growthLevel);
+
+  /// 記録した時点の成長段階。growthLevel が無い記録（成長5段階より前）は growthStage から換算し、
+  /// 回数制の頃の記録は growthStage も持たず signalCount だけなので、そこから求める
+  static int _levelOf(Map<String, dynamic> data) {
+    final level = (data['growthLevel'] as num?)?.toInt();
+    if (level != null) return level;
+    return growthLevelFromStage(_stageOf(data));
+  }
+
   static int _stageOf(Map<String, dynamic> data) {
     final stage = (data['growthStage'] as num?)?.toInt();
     if (stage != null) return stage;
@@ -47,7 +58,7 @@ class PersonalityHistoryRecord {
       element: data['element'] as String?,
       typeName: data['typeName'] as String?,
       gender: data['gender'] as String?,
-      growthStage: _stageOf(data),
+      growthLevel: _levelOf(data),
       recordedAt: ts?.toDate() ?? DateTime.now(),
     );
   }
@@ -113,8 +124,9 @@ class _PersonalityHistoryScreenState
     // 成長段階を取得
     final userSnap = await db.collection('users').doc(userId).get();
     final growthStage = (userSnap.data()?['growthStage'] as num?)?.toInt() ?? 0;
+    final growthLevel = growthLevelFromUserData(userSnap.data());
 
-    if (growthStage < 1) {
+    if (growthLevel < kProvisionalLevel) {
       // 赤ちゃん期：element/typeName なしで書き込む
       await db
           .collection('users')
@@ -124,6 +136,7 @@ class _PersonalityHistoryScreenState
           .collection('personalityHistory')
           .add({
         'growthStage': growthStage,
+        'growthLevel': growthLevel,
         'recordedAt': FieldValue.serverTimestamp(),
       });
       return;
@@ -161,6 +174,7 @@ class _PersonalityHistoryScreenState
       'typeName': typeName,
       'gender': gender,
       'growthStage': growthStage,
+      'growthLevel': growthLevel,
       'recordedAt': axisUpdatedAt ?? FieldValue.serverTimestamp(),
     });
   }
@@ -251,10 +265,12 @@ class _HistoryCard extends StatelessWidget {
         isBaby ? null : elementTypeFromString(record.element);
     final elementColor = elementType?.color ?? Colors.grey.shade400;
     final dateStr = DateFormat('yyyy年M月d日').format(record.recordedAt);
-    final displayTypeName = isBaby ? '赤ちゃん期' : (record.typeName ?? '');
+    final displayTypeName = isBaby
+        ? '赤ちゃん期'
+        : '${record.typeName ?? ''}${record.isProvisional ? '（仮）' : ''}';
 
     final assetPath = characterGrowthAssetPath(
-      growthStage: record.growthStage,
+      growthLevel: record.growthLevel,
       element: record.element,
       gender: record.gender,
     );
@@ -331,7 +347,7 @@ class _HistoryCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  _growthLabel(record.growthStage),
+                  _growthLabel(record.growthLevel),
                   style: TextStyle(
                     color: textColor.withAlpha(120),
                     fontSize: 11,
@@ -345,9 +361,5 @@ class _HistoryCard extends StatelessWidget {
     );
   }
 
-  String _growthLabel(int growthStage) {
-    if (growthStage >= 2) return '大人期';
-    if (growthStage >= 1) return '幼少期';
-    return '赤ちゃん期';
-  }
+  String _growthLabel(int growthLevel) => '${growthLevelLabel(growthLevel)}期';
 }

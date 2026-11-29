@@ -17,11 +17,19 @@ service cloud.firestore {
 
       // ユーザー自身は書き込み可能。ただし subscriptionStatus（プレミアムかどうか）は
       // サーバー（レシート検証・ストアの通知）だけが書く。本人が書けると誰でもプレミアムになれてしまう
+      // 成長段階（growthLevel・growthStage）は本人は0（性格のリセット）にしか書けない。
+      // 段階で相性診断・自分会議が解放されるため、上げるのはバッジ診断（サーバー）だけにする
       allow create: if request.auth != null && request.auth.uid == userId
                     && (!('subscriptionStatus' in request.resource.data)
-                        || request.resource.data.subscriptionStatus == 'free');
+                        || request.resource.data.subscriptionStatus == 'free')
+                    && (!('growthLevel' in request.resource.data) || request.resource.data.growthLevel == 0)
+                    && (!('growthStage' in request.resource.data) || request.resource.data.growthStage == 0);
       allow update: if request.auth != null && request.auth.uid == userId
-                    && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscriptionStatus']);
+                    && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscriptionStatus'])
+                    && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['growthLevel'])
+                        || request.resource.data.growthLevel == 0)
+                    && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['growthStage'])
+                        || request.resource.data.growthStage == 0);
       allow delete: if request.auth != null && request.auth.uid == userId;
 
       // キャラクター詳細（フレンドのアバター表示用）- 単体取得のみ許可

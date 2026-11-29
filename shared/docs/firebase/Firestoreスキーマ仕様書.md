@@ -2,7 +2,7 @@
 
 > このドキュメントはFirestoreデータベースの完全なコレクション構造とフィールド定義を示しています。
 
-**最終更新日**: 2026-11-04（`subscription/**` と `users.subscriptionStatus` を本人が書けないようにした。`subscription/current` に `google_play_state` を追加し、`purchase_token`・`transaction_id`・`original_transaction_id` にコレクショングループの索引を追加。2026-10-27: `contacts` にAIの内容の報告を追加。2026-10-10: 運営ダッシュボードの `admin_metrics` を追加。2026-10-07: 性格の判定をバッジ診断に合わせ、`personalityBadges/current` を追加。`growthStage`・軸スコア・性格履歴・`personalityMeta` の記述と rules を更新）
+**最終更新日**: 2026-11-30（成長5段階: `users.growthLevel`・`users.updateNoticeAt`・`personalityMeta/current.pendingCompatibilityUnlock`・`personalityHistory.growthLevel`・`system/app_version` を追加。`growthStage` は古い版のアプリのために書き続ける。rules で本人は `growthLevel`・`growthStage` を0にしか書けないようにした）。2026-11-04（`subscription/**` と `users.subscriptionStatus` を本人が書けないようにした。`subscription/current` に `google_play_state` を追加し、`purchase_token`・`transaction_id`・`original_transaction_id` にコレクショングループの索引を追加。2026-10-27: `contacts` にAIの内容の報告を追加。2026-10-10: 運営ダッシュボードの `admin_metrics` を追加。2026-10-07: 性格の判定をバッジ診断に合わせ、`personalityBadges/current` を追加。`growthStage`・軸スコア・性格履歴・`personalityMeta` の記述と rules を更新）
 **トップレベルコレクション**: 12
 
 ---
@@ -39,7 +39,9 @@
 - **hasCompletedOnboarding**: `boolean` - キャラクター作成完了フラグ（アカウント登録時の初期セットアップ完了を示す。オンボーディングスライドの表示制御には使用しない）
 - **hasSeenOnboardingSlides**: `boolean` - オンボーディングスライド視聴済みフラグ。`false` またはフィールドなしの場合、次回ログイン時にスライドを表示する。スキップ or 「始める！」ボタン押下時に `true` へ更新
 - **characterGender**: `string` - キャラクター性別
-- **growthStage**: `number` - キャラクター成長ステージ（0=赤ちゃん/1=幼少期/2=大人）。バッジ診断の第1弾がそろうと1、第2弾もそろうと2になる。`diagnoseFromAxisScores` が書き込み、今の値より下げない（性格のリセット時だけクライアントが0に戻す）。Flutter は `growthStageProvider` で購読し、元素の表示・自分会議の解放・アバター画像に使う。フレンドアバター表示にも使用
+- **growthLevel**: `number` - キャラクターの成長段階（0=赤ちゃん/1=仮の元素の赤ちゃん/2=幼少期/3=少年期/4=大人）。バッジ診断の5軸それぞれの回答数のうち最も少ない数（5問ごとに1段階）。`diagnoseFromAxisScores` が書き込み、今の値より下げない（性格のリセット時だけクライアントが0に戻す）。Flutter は `growthLevelProvider` で購読し、元素の表示・相性診断と自分会議の解放・返答フェーズ・アバター画像に使う。フレンドアバター表示・相性診断のサーバー側の確認（`diagnoseCompatibility`）にも使用。読むときは `growthLevelFromUserData`（Flutter）／`growthLevelOfUser`（Functions）を通す: フィールドが無い人は `growthStage` から換算し（1→2、2→4）、`growthStage` より進んでいたら（古い版で性格をリセットした）`growthStage` から換算する。仕様は [性格解析仕様書の成長段階](../functions/性格解析仕様書.md#成長段階)
+- **growthStage**: `number` - 古い版のアプリ（3.14.3 まで）が読む成長ステージ（0=赤ちゃん/1=幼少期/2=大人）。`diagnoseFromAxisScores` が `growthLevel` と一緒に書く（`growthLevel` 0・1→0、2・3→1、4→2。今の値より下げない）。性格のリセット時はクライアントが `growthLevel` と一緒に0に戻す
+- **updateNoticeAt**: `timestamp` - 古い版（`generateCharacterReply` に `appVersion` を送らない版）の人に、チャットの返答でアップデートを案内した最後の日時。24時間たつまで次の案内を出さない（`src/utils/updateNotice.js`）。Cloud Function だけが書く
 - **usage_tracking**: `map` - 会議機能の利用回数追跡（プレミアムユーザーのみ書き込み）
   - **meeting_count_this_month**: `number` - 今月の会議利用回数
   - **last_meeting_month**: `string` - 最後に会議を利用した月（YYYY-MM形式）。現在月と異なる場合はカウントをリセット
@@ -47,7 +49,7 @@
 - **fcmToken**: `string` - Firebase Cloud Messaging デバイストークン。ログイン後・通知許可付与後に `notification_service.dart` の `saveFcmToken()` が書き込む。`scheduledDiaryGeneration` が日記生成後にFCMプッシュ通知を送信する際に参照。トークンはデバイス再インストールや OS の更新で変わるため `onTokenRefresh` で自動更新。フィールドなしの場合は通知を送信しない
 - **diaryNotificationsEnabled**: `boolean` - **キャラクターからの通知**（日記・今週のふりかえり）のON/OFF設定。通知設定画面のトグルで書き込み（デフォルト: フィールドなし = 通知ON扱い）。`scheduledDiaryGeneration`（毎日23:50）と `generatePersonalityNarrative`（日曜9:00）が `false` の場合はFCM通知をスキップする。フィールド名は日記通知のみだった頃の互換のため据え置いている
 
-**アクセス権限**: ユーザー自身のデータのみ読み書き可
+**アクセス権限**: ユーザー自身のデータのみ読み書き可。ただし `subscriptionStatus` は本人が変更できない（作成時は無しか `free`）。`growthLevel`・`growthStage` は本人は0（性格のリセット）にしか書けない（作成時も無しか0）。段階で相性診断・自分会議が解放されるため、上げるのはサーバーだけ
 
 ---
 
@@ -183,26 +185,29 @@
 
 #### `users/{userId}/characters/{characterId}/personalityHistory`
 
-**用途**: 性格タイプの変動履歴。初回元素決定時、およびタイプ変化のたびに `diagnoseFromAxisScores` が追記する。Flutter の `PersonalityHistoryScreen` で表示される
+**用途**: 性格タイプの変動履歴。初回元素決定時（ふつうは仮の元素の段階）、およびタイプ変化のたびに `diagnoseFromAxisScores` が追記する。Flutter の `PersonalityHistoryScreen` で表示される
 
 **フィールド（各ドキュメント）:**
 
 - **element**: `string` - 変化後の元素タイプ（"炎"/"風" など）
 - **typeName**: `string` - 変化後のタイプ名（例: "場を沸かす炎タイプ"）
 - **gender**: `string` - 記録時のキャラクター性別（`details/current.gender`）
-- **growthStage**: `number` - 記録時の成長段階（0=赤ちゃん/1=幼少期/2=大人）。`users/{userId}.growthStage` と同じ値
+- **growthLevel**: `number` - 記録時の成長段階（0〜4）。`users/{userId}.growthLevel` と同じ値。仮の元素の段階（1）の記録は画面でタイプ名に「（仮）」を付ける
+- **growthStage**: `number` - 記録時の古い版向けの成長段階（0=赤ちゃん/1=幼少期/2=大人）。`users/{userId}.growthStage` と同じ値
 - **recordedAt**: `timestamp` - 記録日時（UIでは `recordedAt` 降順で表示）
 
-既存ユーザーの古い記録には `growthStage` が無く、代わりに `signalCount`（`number`）がある。Flutter の `PersonalityHistoryRecord._stageOf()` は `growthStage` が無いとき `signalCount` から段階を求める（100以上=2、30以上=1、それ未満=0）。
+`growthLevel` が無い記録は、Flutter の `PersonalityHistoryRecord._levelOf()` が `growthStage` から換算する（1→2、2→4）。さらに古い記録には `growthStage` も無く、代わりに `signalCount`（`number`）がある。`_stageOf()` は `growthStage` が無いとき `signalCount` から段階を求める（100以上=2、30以上=1、それ未満=0）。
 
 **記録タイミング:**
 1. 初回元素決定時（`details/current` に `element` がまだ無いとき。`prevElement === undefined`）
 2. element または typeName が変化したとき（`typeChanged && prevElement !== undefined`）
 
 **成長段階と画像（`characterGrowthAssetPath()`）:**
-- `growthStage` 0（または元素未確定） → 赤ちゃん期（`assets/images/character_growth/赤ちゃん.png`）
-- `growthStage` 1 → 幼少期（`assets/images/character_growth/幼少期_{element}.png`）
-- `growthStage` 2 → 成人（`assets/images/character_growth/成人_{gender}_{element}.png`）
+- `growthLevel` 0（または元素未確定） → 赤ちゃん期（`assets/images/character_growth/赤ちゃん.png`）
+- `growthLevel` 1 → 赤ちゃん期・仮の元素（`赤ちゃん_{element}.png`。画像が入るまでは `赤ちゃん.png`）
+- `growthLevel` 2 → 幼少期（`幼少期_{element}.png`）
+- `growthLevel` 3 → 少年期（`少年期_{gender}_{element}.png`。画像が入るまでは `幼少期_{element}.png`）
+- `growthLevel` 4 → 成人（`成人_{gender}_{element}.png`）
 
 ---
 
@@ -230,7 +235,7 @@
 #### `users/{userId}/personalityMeta`
 
 **ドキュメントID**: `current` (固定)
-**用途**: 性格タイプの変化通知と初回の夢選択のフラグを管理
+**用途**: 性格タイプの変化通知・初回の夢選択・相性診断の解放の演出のフラグを管理
 
 **フィールド:**
 
@@ -238,12 +243,13 @@
 - **newElement**: `string` - 変化後の元素（変化時のみ）
 - **newTypeName**: `string` - 変化後のタイプ名（変化時のみ）
 - **typeChangedAt**: `timestamp` - タイプ変化日時（変化時のみ）
-- **pendingFirstDreamSelection**: `boolean` - 初回のキャラクター詳細生成に成功したとき `diagnoseFromAxisScores` が立てるフラグ。ホーム画面が検知して夢の選択ダイアログを表示し、選択または「あとで選ぶ」で `false` にする
+- **pendingFirstDreamSelection**: `boolean` - 初めて幼少期（`growthLevel` 2）に上がったとき、`firstDreamReadyAt` がまだ無ければ `diagnoseFromAxisScores` が立てるフラグ。ホーム画面が検知して夢の選択ダイアログを表示し、選択または「あとで選ぶ」で `false` にする
 - **firstDreamReadyAt**: `timestamp` - 上記フラグを立てた日時
+- **pendingCompatibilityUnlock**: `boolean` - 初めて幼少期に上がったとき `diagnoseFromAxisScores` が立てるフラグ。アプリが相性診断画面を開いたときに解放の演出を出し、本人が `false` に戻す（`clearCompatibilityUnlock`）
 
 **備考:**
 - 既存ユーザーの文書には `signalCount` / `lastSignalAt` が残っているが、書き込みも読み取りもしない
-- 成長段階は `users/{userId}.growthStage`、バッジの進捗は `personalityBadges/current` で持つ。`_Big5AnalysisSection`（✨人格解析欄）は `growthStage >= 1` かつ `element` があるときのみ表示される
+- 成長段階は `users/{userId}.growthLevel`、バッジの進捗は `personalityBadges/current` で持つ。`_Big5AnalysisSection`（✨人格解析欄）は `growthLevel >= 2`（幼少期から）かつ `element` があるときのみ表示される
 
 ---
 
@@ -748,6 +754,17 @@ Android（`validateGooglePlayReceipt`）のみ書き込むフィールド:
 **用途**: アプリケーション全体の設定を格納
 **ドキュメントID**: 任意（例: `config`, `settings`）
 
+#### `system/app_version`
+
+最低限必要なアプリのバージョン。運営者が Firebase Console で書く（アプリからは書けない）。
+
+- **minVersion**: `map`
+  - **ios**: `string` - iOS の最低バージョン（例 `'3.15.0'`）
+  - **android**: `string` - Android の最低バージョン
+- **latestVersion**: `string` - ストアに出ている最新のバージョン（例 `'3.15.0'`）。入っているときだけ、古い版（`appVersion` を送らない版）の人にチャットでアップデートを案内する（`src/utils/updateNotice.js`）。新しい版の公開を確認してから入れる
+
+アプリ（`force_update_gate.dart` の `ForceUpdateGate`）は起動時とアプリに戻ってきたときに読み、自分のバージョンが下回っていたら閉じられない「新しいバージョンが出ています」画面を出す（ボタンはストアを開くだけ）。文書や値が無い・読めないとき（オフラインなど）は止めない。Web では確認しない。ログイン前でも読むため、`system` が誰でも読めることを使っている。
+
 **アクセス権限**: 全ユーザー読み取り可、書き込みは不可（読み取り専用）
 
 ---
@@ -841,7 +858,7 @@ users/{userId}
 │   ├── posts/{docId}
 │   ├── meeting_history/{docId}
 │   │   └── sharedMeetingId → shared_meetings/{id} 参照
-│   ├── personalityHistory/{docId} ← 性格タイプの変動履歴（element / typeName / gender / growthStage）
+│   ├── personalityHistory/{docId} ← 性格タイプの変動履歴（element / typeName / gender / growthLevel / growthStage）
 │   └── diary/{docId}
 │       ├── [従来型] content
 │       └── [アクティビティ型] diary_type / facts[] / ai_comment
@@ -850,9 +867,9 @@ users/{userId}
 │   ├── retake / active
 │   └── round1CompletedAt / round2CompletedAt
 ├── personalitySignals/{docId}      ← 既存ユーザーにだけ残る。性格のリセットで削除する以外は使わない
-├── personalityMeta/current         ← タイプ変化通知・初回夢選択のフラグ
+├── personalityMeta/current         ← タイプ変化通知・初回夢選択・相性診断の解放のフラグ
 │   ├── （タイプ変化時のみ）pendingTypeChangeNotification / newElement / newTypeName
-│   └── （初回詳細生成時）pendingFirstDreamSelection / firstDreamReadyAt
+│   └── （初めて幼少期に上がったとき）pendingFirstDreamSelection / firstDreamReadyAt / pendingCompatibilityUnlock
 ├── subscription/current
 ├── friends/{friendUserId}                  ← 新規（2026-04-17）フレンド共有設定
 ├── incomingRequests/{fromUserId}           ← 新規（2026-04-17）受信フレンド申請
@@ -903,7 +920,7 @@ Big5Analysis/{personalityKey}
 | `latest` | `startedAt` / `finishedAt`: `timestamp`、`status`: `"running"` / `"done"`、`trigger`: `"schedule"` / `"manual"`、`sources`: `map`（収集元 → `"ok"` / `"error"`）、`errors`: `map`（収集元 → エラー文） |
 | `summary` | `playTracks`: `array<{track, name, versionCodes, status, userFraction}>`（Google Play の配信状況）、`playReviews`: `array<{reviewId, rating, body, createdDate, appVersion, language}>`（Google Play のレビュー・新しい順に最大300件）、`funnel7` / `funnel30` / `funnel90` / `funnelAll`: `array<{label, users}>`、`activeUnique`: `map`（`7` / `7prev` / `30` / `30prev` / `90` / `90prev` / `all` → 期間内に使った人数・重複なし）、`weekly`: `array<{week, newUsers, activeUsers}>`、`paywallSources`: `map`、`reviews`: `array<{rating, title, body, createdDate, territory}>`（新しい順に最大300件）、`instagramPosts` / `threadsPosts`: `array`（新しい60件／120件の成績）、`signupsByMonth`: `map`（`YYYY-MM` → 件数）、`updatedAt` |
 | `daily/days/{YYYY-MM-DD}` | `date`、`appStore`: `{engagement, downloads, purchases}`（それぞれ `{total, byType, bySource}`）、`ga4`: `{newUsers, activeUsers, sessions}`（日本のみ）、`admob`: `{earningsJPY, impressions, clicks, adRequests, matchedRequests}`、`instagram`: `{followers, mediaCount, yesterday}`、`threads`: `{followers, yesterday}`、`meetings`: `{count, users}`（その日に作られた自分会議の件数と人数・運営者を除く）、`googlePlay`: `{crashRate, anrRate, users, userInstalls, userUninstalls, deviceInstalls, activeDevices}` |
-| `personality/days/{YYYY-MM-DD}` | `date`、`totalCharacters`、`uniqueTypes`、`elements`（「未確定」を含む）、`typeNames`、`gender`、`growthStages`（`baby` / `child` / `adult`）、`badgeBuckets`（`0` / `1-9` / `10-19` / `20`） |
+| `personality/days/{YYYY-MM-DD}` | `date`、`totalCharacters`、`uniqueTypes`、`elements`（「未確定」を含む）、`typeNames`、`gender`、`growthStages`（`baby` / `baby_provisional` / `child` / `youth` / `adult`。growthLevel で数え、無い人は growthStage から換算）、`badgeBuckets`（`0` / `1-4` / `5-9` / `10-14` / `15-19` / `20`） |
 | `state` | `ascProcessed`: `array<string>`（読み込み済みの App Store レポート `キー:処理日`）、`admobBackfilled`: `bool` |
 
 日別の文書は収集元ごとに merge で書く（ある日に取得に失敗した収集元の過去の値は消えない）。
@@ -916,7 +933,7 @@ Big5Analysis/{personalityKey}
 
 | コレクション | 読み取り | 書き込み |
 |-------------|---------|---------|
-| `users/{userId}` | 認証ユーザー（単体取得のみ） | 本人のみ |
+| `users/{userId}` | 認証ユーザー（単体取得のみ） | 本人のみ（`subscriptionStatus` は変更不可。`growthLevel`・`growthStage` は0にしか書けない） |
 | `users/{userId}/characters/{characterId}/details/{detailId}` | 認証ユーザー（単体取得のみ） | 本人のみ |
 | `users/{userId}/personalityBadges/**` | 本人のみ | 本人は削除のみ。作成・更新は Cloud Functionのみ |
 | 上記以外の `users/{userId}/**` | 本人のみ | 本人のみ |

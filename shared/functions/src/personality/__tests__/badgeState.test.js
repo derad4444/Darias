@@ -1,7 +1,8 @@
 const {
   normalizeState, planQuestion, applyQuestionStart, applyScore,
-  computeAxisScores, isRoundComplete, PREFIX_REASK, PREFIX_CHAIN, PREFIX_RETAKE_SUGGEST,
+  computeAxisScores, isRoundComplete, growthLevelOf, PREFIX_REASK, PREFIX_CHAIN, PREFIX_RETAKE_SUGGEST,
 } = require('../badgeState');
+const {stageFromLevel, growthLevelOfUser} = require('../growthLevel');
 const {slotsOfRound, badgeOfSlot, BADGES} = require('../badgeQuestions');
 const {normalizeResult} = require('../badgeScoring');
 
@@ -64,18 +65,53 @@ describe('出題', () => {
   });
 });
 
-describe('診断', () => {
-  test('第1弾10枠がそろった時点で1回だけ診断する', () => {
+describe('成長段階', () => {
+  test('5問ごとに段階が上がり、上がったときだけ計算し直す', () => {
     let s = normalizeState(null);
     const diagnoses = [];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 20; i++) {
       const r = answer(s, {source: 'opener'}, 2, 1000);
       s = r.state;
       diagnoses.push(r.diagnose);
     }
-    expect(diagnoses.filter(Boolean)).toEqual([1]);
-    expect(diagnoses[9]).toBe(1);
+    expect(diagnoses.filter(Boolean)).toEqual([1, 2, 3, 4]);
+    expect([diagnoses[4], diagnoses[9], diagnoses[14], diagnoses[19]]).toEqual([1, 2, 3, 4]);
+    expect(growthLevelOf(s)).toBe(4);
   });
+
+  test('各バッジの1問目を先に全部出す（最初の5問は5軸に1問ずつ）', () => {
+    let s = normalizeState(null);
+    const axes = [];
+    for (let i = 0; i < 5; i++) {
+      const r = answer(s, {source: 'opener'}, 1, 0);
+      axes.push(BADGES[badgeOfSlot(r.plan.slotKey)].axis);
+      s = r.state;
+    }
+    expect(new Set(axes).size).toBe(5);
+    expect(growthLevelOf(s)).toBe(1);
+  });
+
+  test('同じ軸に2問答えても、ほかの軸が0問なら段階は上がらない', () => {
+    let s = normalizeState(null);
+    s = answer(s, {source: 'badge', badgeKey: 'r1_energy'}, 1, 0).state;
+    const r = answer(s, {source: 'badge', badgeKey: 'r1_energy'}, 1, 0);
+    expect(r.diagnose).toBeNull();
+    expect(growthLevelOf(r.state)).toBe(0);
+  });
+
+  test('古い版向けの growthStage は意味を変えずに書く', () => {
+    expect([0, 1, 2, 3, 4].map(stageFromLevel)).toEqual([0, 0, 1, 1, 2]);
+    expect(growthLevelOfUser({growthStage: 1})).toBe(2);
+    expect(growthLevelOfUser({growthStage: 2})).toBe(4);
+    expect(growthLevelOfUser({growthLevel: 1, growthStage: 0})).toBe(1);
+    expect(growthLevelOfUser({})).toBe(0);
+    // 古い版の性格のリセットは growthStage だけを0に戻す
+    expect(growthLevelOfUser({growthLevel: 4, growthStage: 0})).toBe(0);
+    expect(growthLevelOfUser({growthLevel: 3, growthStage: 1})).toBe(3);
+  });
+});
+
+describe('診断', () => {
 
   test('0点は中間として有効で、軸スコアは平均÷2', () => {
     const s = normalizeState({slots: Object.fromEntries(slotsOfRound(1).map((k) => {
@@ -105,7 +141,7 @@ describe('答え直し', () => {
     s = r1.state;
     const r2 = answer(s, {source: 'chain', excludeBadge: 'r1_energy'}, 2, DAY);
     expect(badgeOfSlot(r2.plan.slotKey)).toBe('r1_energy'); // 答え直しを先に終わらせる
-    expect(r2.diagnose).toBe(1);
+    expect(r2.diagnose).toBe(2);
     expect(computeAxisScores(r2.state, 1).energy).toBe(1);
     expect(r2.state.retake).toBeNull();
   });

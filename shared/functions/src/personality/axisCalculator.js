@@ -1,6 +1,7 @@
 // 5軸スコアから元素・タイプ・BIG5を決めて保存する
 
 const {admin} = require('../utils/firebaseInit');
+const {UNLOCK_LEVEL, stageFromLevel, growthLevelOfUser} = require('./growthLevel');
 const {generateCharacterDetails} = require('../../const/generateCharacterDetails');
 const {hasDecisiveKeyChange} = require('../../const/generatePersonalityKey');
 const {OPENAI_API_KEY} = require('../config/config');
@@ -91,9 +92,9 @@ async function markCompatibilityStale(db, userId) {
  *
  * @param {string} userId ユーザーID
  * @param {object} axisScores 5軸スコア（-1.0〜+1.0）
- * @param {number} badgeGrowthStage バッジから決まる成長段階（第1弾=1・第2弾=2）
+ * @param {number} badgeGrowthLevel バッジから決まる成長段階（0〜4。badgeState.growthLevelOf）
  */
-async function diagnoseFromAxisScores(userId, axisScores, badgeGrowthStage) {
+async function diagnoseFromAxisScores(userId, axisScores, badgeGrowthLevel) {
   const db = admin.firestore();
 
   const element = determineElement(axisScores);
@@ -133,14 +134,17 @@ async function diagnoseFromAxisScores(userId, axisScores, badgeGrowthStage) {
     axisUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
   }, {merge: true});
 
-  // 成長ステージを users/{userId} に保存（フレンドが参照できるよう上位ドキュメントに保存）
-  // 0=赤ちゃん 1=幼少期（第1弾のバッジがそろった） 2=大人（第2弾もそろった）
-  // 回数制の頃に進んだ段階は下げない
-  const prevStage = (await db.collection('users').doc(userId).get()).data()?.growthStage || 0;
-  const growthStage = Math.max(prevStage, badgeGrowthStage);
-  await db.collection('users').doc(userId).set({growthStage}, {merge: true});
+  // 成長段階を users/{userId} に保存（フレンドが参照できるよう上位ドキュメントに保存）
+  // growthLevel: 0=赤ちゃん 1=仮の元素の赤ちゃん 2=幼少期 3=少年期 4=大人
+  // growthStage: 古い版のアプリが読む項目。意味は変えない（0=赤ちゃん 1=幼少期 2=大人）
+  // どちらも下げない（回数制の頃に進んだ段階も含む）
+  const userData = (await db.collection('users').doc(userId).get()).data() || {};
+  const prevLevel = growthLevelOfUser(userData);
+  const growthLevel = Math.max(prevLevel, badgeGrowthLevel);
+  const growthStage = Math.max(userData.growthStage || 0, stageFromLevel(growthLevel));
+  await db.collection('users').doc(userId).set({growthLevel, growthStage}, {merge: true});
 
-  console.log(`✅ 軸スコア保存完了 charId=${charId} user=${userId} growthStage=${growthStage}`);
+  console.log(`✅ 軸スコア保存完了 charId=${charId} user=${userId} growthLevel=${growthLevel} growthStage=${growthStage}`);
 
   // 初回元素決定時（元素が初めてセットされた瞬間）の履歴記録
   if (prevElement === undefined) {
@@ -153,6 +157,7 @@ async function diagnoseFromAxisScores(userId, axisScores, badgeGrowthStage) {
           typeName,
           gender,
           growthStage,
+          growthLevel,
           recordedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
     console.log(`📖 初回性格履歴記録: ${typeName} growthStage=${growthStage}`);
@@ -170,18 +175,28 @@ async function diagnoseFromAxisScores(userId, axisScores, badgeGrowthStage) {
         }, {merge: true});
         console.log(`✅ axisGeneratedAt保存完了 user=${userId}`);
 
-        // 初回は夢が未選択のため、ホーム画面で候補から選んでもらう
-        await db
-            .collection('users').doc(userId)
-            .collection('personalityMeta').doc('current')
-            .set({
-              pendingFirstDreamSelection: true,
-              firstDreamReadyAt: admin.firestore.FieldValue.serverTimestamp(),
-            }, {merge: true});
-        console.log(`🌠 初回の夢選択フラグをセット user=${userId}`);
       } catch (e) {
         console.error('⚠️ キャラクター詳細生成エラー:', e);
       }
+    }
+  }
+
+  // 幼少期（growthLevel 2）に初めて上がったとき
+  // - 夢を選んでもらう（仮の元素の段階では元素が変わりやすく、選んだ夢だけが合わなくなるため幼少期から）
+  // - 相性診断の解放の演出を出す（アプリが相性診断を初めて開いたときに出して、フラグを戻す）
+  if (prevLevel < UNLOCK_LEVEL && growthLevel >= UNLOCK_LEVEL) {
+    try {
+      const metaRef = db.collection('users').doc(userId).collection('personalityMeta').doc('current');
+      const meta = (await metaRef.get()).data() || {};
+      const update = {pendingCompatibilityUnlock: true};
+      if (!meta.firstDreamReadyAt) {
+        update.pendingFirstDreamSelection = true;
+        update.firstDreamReadyAt = admin.firestore.FieldValue.serverTimestamp();
+        console.log(`🌠 初回の夢選択フラグをセット user=${userId}`);
+      }
+      await metaRef.set(update, {merge: true});
+    } catch (e) {
+      console.error('⚠️ 幼少期に上がったときのフラグの設定エラー:', e);
     }
   }
 
@@ -209,6 +224,7 @@ async function diagnoseFromAxisScores(userId, axisScores, badgeGrowthStage) {
           typeName,
           gender,
           growthStage,
+          growthLevel,
           recordedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
     console.log(`📖 性格履歴記録: ${typeName} growthStage=${growthStage}`);
