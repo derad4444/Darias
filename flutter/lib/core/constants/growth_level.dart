@@ -28,11 +28,11 @@ const int kQuestionsPerLevel = 5;
 
 /// 仮の元素の赤ちゃん（`赤ちゃん_{元素}.png`）の画像がアプリに入っているか。
 /// 入るまでは元素なしの赤ちゃんの画像で代わりに出す
-const bool kHasProvisionalBabyImages = false;
+const bool kHasProvisionalBabyImages = true;
 
 /// 少年期（`少年期_{元素}.png`。性別で分けない）の画像がアプリに入っているか。
 /// 入るまでは幼少期の画像で代わりに出す
-const bool kHasYouthImages = false;
+const bool kHasYouthImages = true;
 
 /// growthStage（0〜2）から growthLevel を換算する（growthLevel が無い・食い違うときの予備）
 int growthLevelFromStage(int stage) {

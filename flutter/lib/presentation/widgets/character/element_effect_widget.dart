@@ -53,7 +53,8 @@ String characterGrowthAssetPath({
   final g = gender == '男性' ? '男性' : '女性';
   if (growthLevel < kProvisionalLevel || element == null) return '$dir/赤ちゃん.png';
   if (growthLevel < kUnlockLevel) {
-    return kHasProvisionalBabyImages ? '$dir/赤ちゃん_$element.png' : '$dir/赤ちゃん.png';
+    // 無の元素は元素なしの赤ちゃんと同じ見た目（赤ちゃん_無.png は作らない）
+    return kHasProvisionalBabyImages && element != '無' ? '$dir/赤ちゃん_$element.png' : '$dir/赤ちゃん.png';
   }
   if (growthLevel < 3 || (growthLevel < kMaxGrowthLevel && !kHasYouthImages)) {
     return '$dir/幼少期_$element.png';

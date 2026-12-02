@@ -51,6 +51,9 @@ void main() {
       expect(path(2), endsWith('/幼少期_炎.png'));
       expect(path(3), kHasYouthImages ? endsWith('/少年期_炎.png') : endsWith('/幼少期_炎.png'));
       expect(path(4), endsWith('/成人_男性_炎.png'));
+      // 無の元素の赤ちゃんは元素なしの赤ちゃんと同じ画像
+      expect(characterGrowthAssetPath(growthLevel: 1, element: '無', gender: '女性'), endsWith('/赤ちゃん.png'));
+      expect(characterGrowthAssetPath(growthLevel: 3, element: '無', gender: '女性'), endsWith('/少年期_無.png'));
     });
   });
 
