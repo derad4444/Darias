@@ -88,7 +88,7 @@ function getMaxTokensForPhase(phase) {
 }
 
 // 最適化されたプロンプト生成関数（BIG5詳細形式を使用）
-function buildCharacterPrompt(big5, gender, dreamText, userMessage, meetingContext, traitsOverride = null, phase = 1, openerContext = null, memoryContext = null, traitContext = null, badgeContext = null) {
+function buildCharacterPrompt(big5, gender, dreamText, userMessage, meetingContext, traitsOverride = null, phase = 1, openerContext = null, memoryContext = null, traitContext = null, badgeContext = null, askedLastTime = false) {
   // Android度計算（将来的な利用のため残す）
   const androidScore = (6 - big5.agreeableness) + (6 - big5.extraversion) +
       (6 - big5.neuroticism);
@@ -114,7 +114,7 @@ function buildCharacterPrompt(big5, gender, dreamText, userMessage, meetingConte
   }
 
   // BIG5詳細形式を使用した新しいプロンプト（5軸スコアがある場合はtraitsOverrideを優先）
-  return OPTIMIZED_PROMPTS.characterReply(type, gender, big5, dreamText, userMessage, style, question, meetingContext, traitsOverride, phase, openerContext, memoryContext, traitContext, badgeContext);
+  return OPTIMIZED_PROMPTS.characterReply(type, gender, big5, dreamText, userMessage, style, question, meetingContext, traitsOverride, phase, openerContext, memoryContext, traitContext, badgeContext, askedLastTime);
 }
 
 // 無意味な入力を検出する関数
@@ -185,7 +185,7 @@ exports.generateCharacterReply = onCall(
         const openai = getOpenAIClient(OPENAI_API_KEY.value().trim());
 
         // バッジ診断の質問に答えてもらっている間は、返答の前に採点する。
-        // 結果（深掘りする・会話を続ける・締める）を返答の生成に渡すため。
+        // 結果（足りない点を聞き返す・締める・普段の会話に戻す）を返答の生成に渡すため。
         // 回答中は「うん」などの短い返事も締めの判断に使うので、無意味な入力の判定より先に行う
         const badge = await handleAnswer(userId, trimMessage(userMessage), openai);
 
@@ -278,9 +278,13 @@ exports.generateCharacterReply = onCall(
 
         // Android度を計算し、プロンプトを生成（5軸スコアがある場合は5軸特性を優先）
         const badgeContext = badge ? badge.badgeContext : null;
+        // 直前の返答で質問していたら、続けて質問させない（質問攻めにしない）。履歴は古い順
+        const lastReply = Array.isArray(chatHistory) && chatHistory.length > 0 ?
+          String(chatHistory[chatHistory.length - 1].aiResponse || "") : "";
+        const askedLastTime = /[？?]/.test(lastReply);
         const prompt = buildCharacterPrompt(
             big5, gender, dreamText, userMessage, meetingContext, axisTraitsOverride, phase, openerContext,
-            memoryContext || null, traitContext || null, badgeContext);
+            memoryContext || null, traitContext || null, badgeContext, askedLastTime);
 
         // サブスクリプション状態に基づくモデル選択（有料ユーザーは最新モデル）。
         // アプリから送られる isPremium は改ざんできるため使わず、サーバーで判定する

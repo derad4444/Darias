@@ -4,16 +4,16 @@
 
 const {admin} = require('../utils/firebaseInit');
 const {BADGE_QUESTIONS, BADGES, badgeOfSlot} = require('./badgeQuestions');
-const {scoreBadgeConversation, MAX_USER_TEXT, MAX_AI_TEXT} = require('./badgeScoring');
+const {scoreBadgeConversation, AXIS_RUBRICS, MAX_USER_TEXT, MAX_AI_TEXT} = require('./badgeScoring');
 const {
-  MAX_SCORING_TURNS,
   normalizeState, isActiveFresh, planQuestion, applyQuestionStart,
   applyScore, computeAxisScores, badgeProgress,
 } = require('./badgeState');
 const {diagnoseFromAxisScores} = require('./axisCalculator');
 
-// キャラクターからの深掘りはこの往復まで。以降は普通に会話する
-const MAX_DEEPEN_TURNS = 3;
+// キャラクターからの聞き返しはこの回数まで。それでも読み取れなければ普段の会話に戻す
+// （根掘り葉掘り聞かれていると感じさせないため）
+const MAX_DEEPEN_TURNS = 2;
 
 function stateRef(userId) {
   return admin.firestore()
@@ -97,7 +97,6 @@ async function handleAnswer(userId, userMessage, openai) {
     axis: badge.axis,
     turns: active.turns || [],
     userMessage,
-    userTurn,
   });
   console.log(`🏅 バッジ採点 user=${userId} q=${active.questionId} turn=${userTurn} ` +
       `score=${result.score} ready=${result.scoreReady} winding=${result.windingDown} topic=${result.topicChanged}`);
@@ -119,25 +118,18 @@ async function handleAnswer(userId, userMessage, openai) {
     };
   }
 
-  // 回答中を終えるか
-  const closing = scored && result.windingDown && !result.topicChanged;
-  const ended = result.topicChanged || closing || userTurn >= MAX_SCORING_TURNS;
-
-  // 返答への指示
+  // 返答への指示（null のときは普段の会話として返す）
+  //   読み取れた／相手が話を切り上げた → お礼で締めて回答中を終える（続けて次の質問は出さない）
+  //   まだ読み取れない → 足りない点だけを聞き返す（MAX_DEEPEN_TURNS 回まで）
+  //   別の話題になった・聞き返しても読み取れなかった → 普段の会話に戻す（質問は回答待ちのまま残る）
   let mode = null;
   if (!result.topicChanged) {
-    if (closing) mode = 'closing';
+    if (earned || (!scored && result.windingDown)) mode = 'closing';
     else if (!scored && userTurn <= MAX_DEEPEN_TURNS) mode = 'deepen';
-    else mode = 'continue';
   }
-  const badgeContext = mode ? {question: questionText, userTurn, mode} : null;
-
-  // 締めたら、続けて次の質問を出す（なるべく別のバッジ）
-  let nextPlan = null;
-  if (closing) {
-    const base = {...state, active: null};
-    nextPlan = planQuestion(base, {source: 'chain', excludeBadge: badgeKey}, now);
-  }
+  const ended = mode !== 'deepen';
+  const badgeContext = mode ?
+    {question: questionText, aim: AXIS_RUBRICS[badge.axis].aim, userTurn, mode} : null;
 
   // 診断は返答の生成と並行して進める（キャラクター詳細の生成に時間がかかるため）
   let diagnosis = Promise.resolve(false);
@@ -167,13 +159,13 @@ async function handleAnswer(userId, userMessage, openai) {
         }],
       };
     }
-    if (nextPlan) next = applyQuestionStart({...next, active: null}, nextPlan, now);
     // 回答中のやり取り（本文）は回答中だけ持ち、終わったら消える
     await ref.set(next);
     const diagnosed = await diagnosis;
     return {
       earned,
-      nextQuestion: nextPlan ? toQuestionPayload(nextPlan) : null,
+      // 回答のあと続けて次の質問は出さない（古い版のアプリが読むので項目は残す）
+      nextQuestion: null,
       diagnosed,
     };
   };

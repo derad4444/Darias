@@ -9,14 +9,11 @@ const {
 
 // 最後に答えてからこの日数がたったバッジは、最初の話題で答え直しを提案する
 const RETAKE_SUGGEST_DAYS = 180;
-// 採点するのはユーザーの発言この回数まで
-const MAX_SCORING_TURNS = 5;
 // 最後のやり取りからこの時間がたった回答中の状態は、終わったものとして扱う
 const ACTIVE_STALE_MS = 6 * 60 * 60 * 1000;
 
 const PREFIX_REASK = 'この前の質問、もう一度聞いてもいい？';
 const PREFIX_RETAKE_SUGGEST = '久しぶりに聞いてもいい？';
-const PREFIX_CHAIN = 'ねえ、もう一つ聞いてみたいんだけど…';
 
 /** 状態の初期値を補う */
 function normalizeState(raw) {
@@ -162,12 +159,8 @@ function staleBadge(state, now) {
 }
 
 /** 候補の枠から1つ選ぶ。出題済みで答えを待っている枠を優先し、直前と同じバッジは避ける */
-function pickSlot(state, candidates, isRetake, excludeBadge, random) {
-  let list = candidates;
-  if (excludeBadge) {
-    const others = list.filter((k) => badgeOfSlot(k) !== excludeBadge);
-    if (others.length > 0) list = others;
-  }
+function pickSlot(state, candidates, isRetake, random) {
+  const list = candidates;
   const pending = list.filter((k) => state.assigned[assignKey(k, isRetake)]);
   if (pending.length > 0) return pending[0];
   return list[Math.floor(random() * list.length)];
@@ -177,13 +170,12 @@ function pickSlot(state, candidates, isRetake, excludeBadge, random) {
  * 次に出す質問を決める（状態は変えない）
  * @param {object} state normalizeState 済みの状態
  * @param {object} opts
- *   source: 'opener'（最初の話題） | 'chain'（回答のあと続けて） | 'badge'（バッジ画面から）
+ *   source: 'opener'（最初の話題） | 'badge'（バッジ画面から）
  *   badgeKey: source='badge' のときのバッジ
- *   excludeBadge: 直前に答えたバッジ（続けて同じ軸を聞かない）
  * @return {object|null} {slotKey, questionId, isRetake, startRetake, prefix}
  */
 function planQuestion(state, opts, now, random = Math.random) {
-  const {source, badgeKey, excludeBadge} = opts;
+  const {source, badgeKey} = opts;
 
   const build = (slotKey, isRetake, prefixOverride, startRetake = null) => {
     const a = state.assigned[assignKey(slotKey, isRetake)];
@@ -199,24 +191,22 @@ function planQuestion(state, opts, now, random = Math.random) {
     if (!badge) return null;
     if (badge.round === 2 && !isRoundComplete(state, 1)) return null;
     const open = SLOT_SUFFIXES.map((s) => `${badgeKey}_${s}`).filter((k) => !state.slots[k]);
-    if (open.length > 0) return build(pickSlot(state, open, false, null, random), false);
+    if (open.length > 0) return build(pickSlot(state, open, false, random), false);
     // 取得済みのバッジは答え直し
     if (state.retake && state.retake.badge === badgeKey) {
       const ro = retakeOpenSlots(state);
-      if (ro.length > 0) return build(pickSlot(state, ro, true, null, random), true);
+      if (ro.length > 0) return build(pickSlot(state, ro, true, random), true);
     }
     const slotKey = `${badgeKey}_${SLOT_SUFFIXES[0]}`;
     return build(slotKey, true, '', badgeKey);
   }
 
-  const chainPrefix = source === 'chain' ? PREFIX_CHAIN : '';
-
   // 答え直しの途中なら、先にそれを終わらせる
   const ro = retakeOpenSlots(state);
-  if (ro.length > 0) return build(pickSlot(state, ro, true, null, random), true, chainPrefix);
+  if (ro.length > 0) return build(pickSlot(state, ro, true, random), true);
 
   const open = openSlots(state);
-  if (open.length > 0) return build(pickSlot(state, open, false, excludeBadge, random), false, chainPrefix);
+  if (open.length > 0) return build(pickSlot(state, open, false, random), false);
 
   // 全部答えた人には、半年たったバッジの答え直しを最初の話題でだけ提案する
   if (source === 'opener') {
@@ -337,11 +327,9 @@ function badgeProgress(state, badgeKey) {
 
 module.exports = {
   RETAKE_SUGGEST_DAYS,
-  MAX_SCORING_TURNS,
   ACTIVE_STALE_MS,
   PREFIX_REASK,
   PREFIX_RETAKE_SUGGEST,
-  PREFIX_CHAIN,
   normalizeState,
   toMillis,
   isRoundComplete,

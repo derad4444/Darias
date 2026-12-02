@@ -105,7 +105,7 @@
 
 **処理の振り分けロジック（優先順）:**
 
-1. **バッジ診断の回答中**（`personalityBadges/current.active` がある）→ 返答の前に `badgeStore.js` の `handleAnswer` が回答を採点し（`badgeScoring.js`、gpt-4o-mini）、深掘り・会話を続ける・締めるの指示を返答のプロンプトに渡す。回答中は無意味な入力の判定より先に行う
+1. **バッジ診断の回答中**（`personalityBadges/current.active` がある）→ 返答の前に `badgeStore.js` の `handleAnswer` が回答を採点し（`badgeScoring.js`、gpt-4o-mini）、足りない点を聞き返す・締める・普段の会話に戻すの指示を返答のプロンプトに渡す。回答中は無意味な入力の判定より先に行う
 2. **無意味な入力検出** → フォールバック返答を返す（3文字未満・記号のみ・繰り返し文字等）
 3. **通常チャット** → OpenAI でキャラクター返答を生成し `posts` コレクションに保存
 

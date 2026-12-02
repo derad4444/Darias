@@ -1,6 +1,6 @@
 const {
   normalizeState, planQuestion, applyQuestionStart, applyScore,
-  computeAxisScores, isRoundComplete, growthLevelOf, PREFIX_REASK, PREFIX_CHAIN, PREFIX_RETAKE_SUGGEST,
+  computeAxisScores, isRoundComplete, growthLevelOf, PREFIX_REASK, PREFIX_RETAKE_SUGGEST,
 } = require('../badgeState');
 const {stageFromLevel, growthLevelOfUser} = require('../growthLevel');
 const {slotsOfRound, badgeOfSlot, BADGES} = require('../badgeQuestions');
@@ -36,13 +36,6 @@ describe('出題', () => {
   test('第1弾が終わっていなければ第2弾のバッジはタップしても出ない', () => {
     const s = normalizeState(null);
     expect(planQuestion(s, {source: 'badge', badgeKey: 'r2_energy'}, 0, seq())).toBeNull();
-  });
-
-  test('続けて出すときは直前と別のバッジ・前置きつき', () => {
-    const s = normalizeState(null);
-    const plan = planQuestion(s, {source: 'chain', excludeBadge: 'r1_energy'}, 0, seq());
-    expect(badgeOfSlot(plan.slotKey)).not.toBe('r1_energy');
-    expect(plan.prefix).toBe(PREFIX_CHAIN);
   });
 
   test('答えが確定しなかった質問は同じ質問を前置きつきで出し直す', () => {
@@ -139,7 +132,7 @@ describe('答え直し', () => {
     expect(r1.diagnose).toBeNull();
     expect(computeAxisScores(r1.state, 1).energy).toBe(-1);
     s = r1.state;
-    const r2 = answer(s, {source: 'chain', excludeBadge: 'r1_energy'}, 2, DAY);
+    const r2 = answer(s, {source: 'opener'}, 2, DAY);
     expect(badgeOfSlot(r2.plan.slotKey)).toBe('r1_energy'); // 答え直しを先に終わらせる
     expect(r2.diagnose).toBe(2);
     expect(computeAxisScores(r2.state, 1).energy).toBe(1);
@@ -153,20 +146,18 @@ describe('答え直し', () => {
     const plan = planQuestion(s, {source: 'opener'}, 181 * DAY, seq());
     expect(plan.isRetake).toBe(true);
     expect(plan.prefix).toBe(PREFIX_RETAKE_SUGGEST);
-    // 続けて出す・バッジ画面以外では提案しない
-    expect(planQuestion(s, {source: 'chain'}, 181 * DAY, seq())).toBeNull();
   });
 });
 
 describe('採点結果の整形', () => {
-  test('1回目の返事では確定させない', () => {
-    expect(normalizeResult({score: 2, scoreReady: true}, 'energy', 1).scoreReady).toBe(false);
-    expect(normalizeResult({score: 2, scoreReady: true}, 'energy', 2).scoreReady).toBe(true);
+  test('1回目の返事でも、読み取れれば確定する（聞き返さない）', () => {
+    expect(normalizeResult({score: 2, scoreReady: true}, 'energy').scoreReady).toBe(true);
+    expect(normalizeResult({score: 2, scoreReady: false}, 'energy').scoreReady).toBe(false);
   });
   test('null は確定させない・範囲外は捨てる・自軸の sub は捨てる', () => {
-    expect(normalizeResult({score: null, scoreReady: true}, 'energy', 3).scoreReady).toBe(false);
-    expect(normalizeResult({score: 5}, 'energy', 3).score).toBeNull();
-    const r = normalizeResult({score: 0, scoreReady: true, sub: {energy: 1, processing: -1, foo: 2}}, 'energy', 2);
+    expect(normalizeResult({score: null, scoreReady: true}, 'energy').scoreReady).toBe(false);
+    expect(normalizeResult({score: 5}, 'energy').score).toBeNull();
+    const r = normalizeResult({score: 0, scoreReady: true, sub: {energy: 1, processing: -1, foo: 2}}, 'energy');
     expect(r.score).toBe(0);
     expect(r.scoreReady).toBe(true);
     expect(r.sub).toEqual({processing: -1});
