@@ -206,7 +206,7 @@
 - `growthLevel` 0（または元素未確定） → 赤ちゃん期（`assets/images/character_growth/赤ちゃん.png`）
 - `growthLevel` 1 → 赤ちゃん期・仮の元素（`赤ちゃん_{element}.png`。画像が入るまでは `赤ちゃん.png`）
 - `growthLevel` 2 → 幼少期（`幼少期_{element}.png`）
-- `growthLevel` 3 → 少年期（`少年期_{gender}_{element}.png`。画像が入るまでは `幼少期_{element}.png`）
+- `growthLevel` 3 → 少年期（`少年期_{element}.png`。画像が入るまでは `幼少期_{element}.png`）
 - `growthLevel` 4 → 成人（`成人_{gender}_{element}.png`）
 
 ---

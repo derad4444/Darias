@@ -58,7 +58,7 @@ String characterGrowthAssetPath({
   if (growthLevel < 3 || (growthLevel < kMaxGrowthLevel && !kHasYouthImages)) {
     return '$dir/幼少期_$element.png';
   }
-  if (growthLevel < kMaxGrowthLevel) return '$dir/少年期_${g}_$element.png';
+  if (growthLevel < kMaxGrowthLevel) return '$dir/少年期_$element.png';
   return '$dir/成人_${g}_$element.png';
 }
 

@@ -49,7 +49,7 @@ void main() {
       expect(path(0), endsWith('/赤ちゃん.png'));
       expect(path(1), kHasProvisionalBabyImages ? endsWith('/赤ちゃん_炎.png') : endsWith('/赤ちゃん.png'));
       expect(path(2), endsWith('/幼少期_炎.png'));
-      expect(path(3), kHasYouthImages ? endsWith('/少年期_男性_炎.png') : endsWith('/幼少期_炎.png'));
+      expect(path(3), kHasYouthImages ? endsWith('/少年期_炎.png') : endsWith('/幼少期_炎.png'));
       expect(path(4), endsWith('/成人_男性_炎.png'));
     });
   });

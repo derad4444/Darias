@@ -30,7 +30,7 @@ const int kQuestionsPerLevel = 5;
 /// 入るまでは元素なしの赤ちゃんの画像で代わりに出す
 const bool kHasProvisionalBabyImages = false;
 
-/// 少年期（`少年期_{性別}_{元素}.png`）の画像がアプリに入っているか。
+/// 少年期（`少年期_{元素}.png`。性別で分けない）の画像がアプリに入っているか。
 /// 入るまでは幼少期の画像で代わりに出す
 const bool kHasYouthImages = false;
 
