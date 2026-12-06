@@ -27,16 +27,23 @@ final announcementsProvider = StreamProvider<List<Announcement>>((ref) {
 
 /// 読んだお知らせのID（端末ごとに保存）
 final readAnnouncementIdsProvider =
-    StateNotifierProvider<ReadAnnouncementIdsNotifier, Set<String>>((ref) {
-  return ReadAnnouncementIdsNotifier();
+    StateNotifierProvider<StoredIdsNotifier, Set<String>>((ref) {
+  return StoredIdsNotifier('read_announcement_ids');
 });
 
-class ReadAnnouncementIdsNotifier extends StateNotifier<Set<String>> {
-  static const _key = 'read_announcement_ids';
+/// ×で消したお知らせのID（端末ごとに保存）。そのユーザーの一覧からだけ消える
+final dismissedAnnouncementIdsProvider =
+    StateNotifierProvider<StoredIdsNotifier, Set<String>>((ref) {
+  return StoredIdsNotifier('dismissed_announcement_ids');
+});
+
+/// お知らせのIDの集まりを SharedPreferences に保存する（既読・×で消したもの）
+class StoredIdsNotifier extends StateNotifier<Set<String>> {
+  final String _key;
   // 保存するIDの上限（一覧に出る数より多ければよい）
   static const _maxStored = 100;
 
-  ReadAnnouncementIdsNotifier() : super(const {}) {
+  StoredIdsNotifier(this._key) : super(const {}) {
     _load();
   }
 
@@ -45,7 +52,7 @@ class ReadAnnouncementIdsNotifier extends StateNotifier<Set<String>> {
     state = {...state, ...(prefs.getStringList(_key) ?? const [])};
   }
 
-  Future<void> markRead(String id) async {
+  Future<void> add(String id) async {
     if (state.contains(id)) return;
     final next = [...state, id];
     final trimmed = next.length > _maxStored ? next.sublist(next.length - _maxStored) : next;
@@ -55,9 +62,17 @@ class ReadAnnouncementIdsNotifier extends StateNotifier<Set<String>> {
   }
 }
 
-/// 未読のお知らせの数（ホームのベルの赤丸）
+/// 一覧に出すお知らせ（公開中のうち、×で消していないもの）
+final shownAnnouncementsProvider = Provider<AsyncValue<List<Announcement>>>((ref) {
+  final dismissed = ref.watch(dismissedAnnouncementIdsProvider);
+  return ref.watch(announcementsProvider).whenData(
+        (list) => list.where((a) => !dismissed.contains(a.id)).toList(),
+      );
+});
+
+/// 未読のお知らせの数（ホームのお知らせボタンの赤丸）。×で消したものは数えない
 final unreadAnnouncementCountProvider = Provider<int>((ref) {
-  final list = ref.watch(announcementsProvider).valueOrNull ?? const [];
+  final list = ref.watch(shownAnnouncementsProvider).valueOrNull ?? const [];
   final read = ref.watch(readAnnouncementIdsProvider);
   return list.where((a) => isAnnouncementUnread(a, read)).length;
 });

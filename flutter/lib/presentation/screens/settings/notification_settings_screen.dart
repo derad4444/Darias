@@ -68,7 +68,7 @@ class NotificationSettingsScreen extends ConsumerWidget {
 
               const SizedBox(height: 12),
 
-              // 運営からのお知らせ（アップデート・不具合など。ホームのベルにも出る）
+              // 運営からのお知らせ（アップデート・不具合など。ホームのメールのマークにも出る）
               _NotificationToggle(
                 icon: Icons.campaign_outlined,
                 title: '運営からのお知らせ',

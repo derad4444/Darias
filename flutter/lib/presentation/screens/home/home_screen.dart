@@ -423,7 +423,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     final growthLevel = ref.watch(growthLevelProvider).valueOrNull ?? 0;
     // 未読の日記の件数を履歴ボタンの右上にバッジ表示する
     final unreadDiaryCount = ref.watch(unreadDiaryCountProvider).valueOrNull ?? 0;
-    // 未読のお知らせの件数をベルにバッジ表示する
+    // 未読のお知らせの件数をお知らせボタンにバッジ表示する
     final unreadAnnouncementCount = ref.watch(unreadAnnouncementCountProvider);
     final size = MediaQuery.of(context).size;
 
@@ -507,8 +507,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Row(
                         children: [
-                          // 運営からのお知らせ（バッジのバーの上・左端。未読の件数を赤丸で出す）
-                          _AnnouncementBell(
+                          // 運営からのお知らせ（メールのマーク。バッジのバーの上・左端。未読の件数を赤丸で出す）
+                          _AnnouncementButton(
                             unreadCount: unreadAnnouncementCount,
                             accentColor: accentColor,
                             onTap: () => Navigator.push(
@@ -2237,13 +2237,13 @@ class _TypeEvolutionDialogState extends ConsumerState<_TypeEvolutionDialog>
 }
 
 /// アプリアイコン風の件数バッジ（赤丸＋白抜き数字）
-/// ホームのお知らせのベル（バッジのバーの上・左端）
-class _AnnouncementBell extends StatelessWidget {
+/// ホームのお知らせボタン（メールのマーク。バッジのバーの上・左端）
+class _AnnouncementButton extends StatelessWidget {
   final int unreadCount;
   final Color accentColor;
   final VoidCallback onTap;
 
-  const _AnnouncementBell({required this.unreadCount, required this.accentColor, required this.onTap});
+  const _AnnouncementButton({required this.unreadCount, required this.accentColor, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -2271,7 +2271,7 @@ class _AnnouncementBell extends StatelessWidget {
                 ],
               ),
               child: Icon(
-                unreadCount > 0 ? Icons.notifications_active_rounded : Icons.notifications_none_rounded,
+                unreadCount > 0 ? Icons.mark_email_unread_outlined : Icons.mail_outline_rounded,
                 size: 22,
                 color: accentColor,
               ),

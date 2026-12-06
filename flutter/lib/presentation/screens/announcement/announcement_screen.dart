@@ -15,7 +15,9 @@ Color announcementKindColor(String kind, Color accentColor) => switch (kind) {
 String _formatDate(DateTime d) =>
     '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
 
-/// 運営からのお知らせの一覧（ホームのベルから開く）
+/// 運営からのお知らせの一覧（ホームのお知らせボタンから開く）
+///
+/// 各お知らせは×（または左へスワイプ）でそのユーザーの一覧から消せる（端末ごと）
 /// 仕様: shared/docs/functions/お知らせ機能仕様書.md
 class AnnouncementListScreen extends ConsumerWidget {
   const AnnouncementListScreen({super.key});
@@ -25,7 +27,7 @@ class AnnouncementListScreen extends ConsumerWidget {
     final backgroundGradient = ref.watch(backgroundGradientProvider);
     final accentColor = ref.watch(accentColorProvider);
     final textColor = ref.watch(colorSettingsProvider).textColor;
-    final listAsync = ref.watch(announcementsProvider);
+    final listAsync = ref.watch(shownAnnouncementsProvider);
     final read = ref.watch(readAnnouncementIdsProvider);
 
     return Scaffold(
@@ -54,18 +56,34 @@ class AnnouncementListScreen extends ConsumerWidget {
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
                 itemBuilder: (context, i) {
                   final a = list[i];
-                  return _AnnouncementTile(
-                    announcement: a,
-                    unread: isAnnouncementUnread(a, read),
-                    accentColor: accentColor,
-                    textColor: textColor,
-                    onTap: () {
-                      ref.read(readAnnouncementIdsProvider.notifier).markRead(a.id);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => AnnouncementDetailScreen(announcement: a)),
-                      );
-                    },
+                  void dismiss() {
+                    // 消したものは既読にもしておく（未読の数に残さない）
+                    ref.read(readAnnouncementIdsProvider.notifier).add(a.id);
+                    ref.read(dismissedAnnouncementIdsProvider.notifier).add(a.id);
+                  }
+                  return Dismissible(
+                    key: ValueKey(a.id),
+                    direction: DismissDirection.endToStart,
+                    onDismissed: (_) => dismiss(),
+                    background: Container(
+                      alignment: Alignment.centerRight,
+                      padding: const EdgeInsets.only(right: 20),
+                      child: Icon(Icons.delete_outline, color: textColor.withValues(alpha: 0.6)),
+                    ),
+                    child: _AnnouncementTile(
+                      announcement: a,
+                      unread: isAnnouncementUnread(a, read),
+                      accentColor: accentColor,
+                      textColor: textColor,
+                      onDismiss: dismiss,
+                      onTap: () {
+                        ref.read(readAnnouncementIdsProvider.notifier).add(a.id);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => AnnouncementDetailScreen(announcement: a)),
+                        );
+                      },
+                    ),
                   );
                 },
               );
@@ -119,6 +137,7 @@ class _AnnouncementTile extends StatelessWidget {
   final Color accentColor;
   final Color textColor;
   final VoidCallback onTap;
+  final VoidCallback onDismiss;
 
   const _AnnouncementTile({
     required this.announcement,
@@ -126,6 +145,7 @@ class _AnnouncementTile extends StatelessWidget {
     required this.accentColor,
     required this.textColor,
     required this.onTap,
+    required this.onDismiss,
   });
 
   @override
@@ -182,13 +202,30 @@ class _AnnouncementTile extends StatelessWidget {
                 ],
               ),
             ),
-            if (unread)
-              Container(
-                margin: const EdgeInsets.only(left: 8, top: 4),
-                width: 9,
-                height: 9,
-                decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
-              ),
+            Column(
+              children: [
+                // 一覧から消す（このユーザーにだけ。端末ごと）
+                Semantics(
+                  button: true,
+                  label: 'このお知らせを一覧から消す',
+                  child: GestureDetector(
+                    onTap: onDismiss,
+                    behavior: HitTestBehavior.opaque,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 8, bottom: 6),
+                      child: Icon(Icons.close_rounded, size: 18, color: textColor.withValues(alpha: 0.5)),
+                    ),
+                  ),
+                ),
+                if (unread)
+                  Container(
+                    margin: const EdgeInsets.only(left: 8),
+                    width: 9,
+                    height: 9,
+                    decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
+                  ),
+              ],
+            ),
           ],
         ),
       ),
