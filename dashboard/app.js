@@ -13,6 +13,7 @@ const firebaseConfig = {
   apiKey: "AIzaSyCiQ_AG2ui896nPJNcNieaHnie6tghsZDk",
   authDomain: "my-character-app.firebaseapp.com",
   projectId: "my-character-app",
+  storageBucket: "my-character-app.firebasestorage.app",
   appId: "1:881831618841:web:78d64a34cb486160f67d88",
 };
 // 運営者のアカウント（kaosud@gmail.com）の UID。firestore.rules の admin_metrics と同じ
@@ -115,7 +116,7 @@ onAuthStateChanged(auth, async (user) => {
   }
   $("login").hidden = true;
   $("app").hidden = false;
-  initAnnouncements(db);
+  initAnnouncements(app, db);
   await loadAll();
 });
 

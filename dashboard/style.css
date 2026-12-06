@@ -281,3 +281,14 @@ select { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 8px; b
 .an-kind.an-update { border-color: var(--good-border); background: var(--good-bg); }
 .an-kind.an-issue { border-color: var(--bad-border); background: var(--bad-bg); }
 .an-body { white-space: pre-wrap; font-size: 13px; color: var(--text-2); margin: 0 0 8px; max-height: 8.5em; overflow: hidden; }
+
+.an-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-2); }
+.an-imgs { display: flex; gap: 8px; flex-wrap: wrap; }
+.an-imgs:empty { display: none; }
+.an-img { position: relative; width: 96px; height: 96px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: var(--surface-2); }
+.an-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.an-img-del { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; border: none; background: rgba(0,0,0,.6); color: #fff; cursor: pointer; line-height: 22px; padding: 0; }
+.an-item { display: flex; gap: 12px; align-items: flex-start; }
+.an-item-thumb { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; flex-shrink: 0; border: 1px solid var(--border); }
+.an-item-main { min-width: 0; flex: 1; }
+.btn.danger { color: var(--down); border-color: var(--bad-border); }

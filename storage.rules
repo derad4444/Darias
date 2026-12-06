@@ -9,5 +9,16 @@ service firebase.storage {
       allow read: if true;
       allow write: if false;
     }
+
+    // 運営からのお知らせの画像（サムネイル・本文の画像）。運営ダッシュボードから運営者だけが置ける・消せる
+    // 読み取りは上の共有資産と同じく公開（アプリはダウンロードURLで表示する）
+    match /announcements/{announcementId}/{fileName} {
+      allow create, update: if request.auth != null
+                    && request.auth.uid == 'l5M6D7XvjwSvC15HJYHFdKZo0bz1'
+                    && request.resource.contentType.matches('image/.*')
+                    && request.resource.size < 5 * 1024 * 1024;
+      allow delete: if request.auth != null
+                    && request.auth.uid == 'l5M6D7XvjwSvC15HJYHFdKZo0bz1';
+    }
   }
 }

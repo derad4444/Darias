@@ -1,27 +1,108 @@
-// 運営からのお知らせの投稿・編集（「お知らせ」タブ）
-// 書き込めるのは運営者だけ（firestore.rules の announcements）。
+// 運営からのお知らせの投稿・編集・削除（「お知らせ」タブ）
+// 書き込めるのは運営者だけ（firestore.rules・storage.rules の announcements）。
+// 画像（サムネイル・本文の画像）は縮めてから Storage の announcements/{id}/ に置き、URL を文書に書く。
 // 「通知も送る」を付けて公開すると、サーバー（announcementPush）がアプリに1回だけプッシュ通知を送る。
 // 仕様: shared/docs/functions/お知らせ機能仕様書.md
 import {
-  collection, query, orderBy, limit, getDocs, addDoc, updateDoc, doc, serverTimestamp,
+  collection, query, orderBy, limit, getDocs, setDoc, updateDoc, deleteDoc, doc, serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {
+  getStorage, ref, uploadBytes, getDownloadURL, deleteObject,
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
 const KIND_LABELS = { info: "お知らせ", update: "アップデート", issue: "不具合" };
+const MAX_IMAGES = 6;
+// 縮める大きさ（長い辺のピクセル）。サムネイルは一覧の小さい枠と本文の上の見出し画像に使う
+const THUMB_SIZE = 800;
+const IMAGE_SIZE = 1600;
+const PUSH_NOTE = "オンにすると、公開したときに通知をオンにしている全員へ1回だけ送ります。";
+
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 let db = null;
+let storage = null;
 let items = [];
 let editingId = null;
+// 編集中の画像。保存済みは {url, path}、これから上げるものは {blob, preview}
+let thumb = null;
+let images = [];
+// 保存前の画像（消したら Storage からも消す）
+let originalPaths = [];
 
-export function initAnnouncements(firestore) {
+export function initAnnouncements(app, firestore) {
   db = firestore;
+  storage = getStorage(app);
   $("an-form").onsubmit = onSubmit;
   $("an-cancel").onclick = resetForm;
   $("an-title").oninput = $("an-body").oninput = updateCounts;
+  $("an-thumb-input").onchange = async (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    thumb = await prepare(f, THUMB_SIZE);
+    renderImages();
+  };
+  $("an-images-input").onchange = async (e) => {
+    const files = [...e.target.files];
+    e.target.value = "";
+    for (const f of files) {
+      if (images.length >= MAX_IMAGES) break;
+      images.push(await prepare(f, IMAGE_SIZE));
+    }
+    renderImages();
+  };
   resetForm();
   load();
 }
+
+// ───────── 画像 ─────────
+
+/** 画像を長い辺 max ピクセルまで縮めて JPEG にする（Storage と通信量を小さくするため） */
+async function prepare(file, max) {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff"; // 透明な部分は白にする（JPEG は透明を持てない）
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.85));
+  return { blob, preview: URL.createObjectURL(blob) };
+}
+
+function renderImages() {
+  $("an-thumb-preview").innerHTML = thumb
+    ? `<div class="an-img"><img src="${esc(thumb.url || thumb.preview)}" alt="サムネイル"><button type="button" class="an-img-del" data-thumb aria-label="サムネイルを外す">×</button></div>`
+    : "";
+  $("an-images-preview").innerHTML = images.map((im, i) =>
+    `<div class="an-img"><img src="${esc(im.url || im.preview)}" alt="画像${i + 1}"><button type="button" class="an-img-del" data-image="${i}" aria-label="画像${i + 1}を外す">×</button></div>`).join("");
+  $("an-images-count").textContent = `${images.length} / ${MAX_IMAGES}`;
+  $("an-images-input").disabled = images.length >= MAX_IMAGES;
+  $("an-thumb-preview").querySelectorAll("[data-thumb]").forEach((b) => { b.onclick = () => { thumb = null; renderImages(); }; });
+  $("an-images-preview").querySelectorAll("[data-image]").forEach((b) => {
+    b.onclick = () => { images.splice(Number(b.dataset.image), 1); renderImages(); };
+  });
+}
+
+/** まだ上げていない画像を Storage に上げて {url, path} にする */
+async function upload(id, im, name) {
+  if (im.url) return { url: im.url, path: im.path };
+  const path = `announcements/${id}/${Date.now()}_${name}.jpg`;
+  const r = ref(storage, path);
+  await uploadBytes(r, im.blob, { contentType: "image/jpeg" });
+  return { url: await getDownloadURL(r), path };
+}
+
+async function removeFiles(paths) {
+  await Promise.all(paths.map((p) => deleteObject(ref(storage, p)).catch(() => { /* 既に無いときは気にしない */ })));
+}
+
+const pathsOf = (a) => [a.thumbnail?.path, ...(a.images || []).map((x) => x.path)].filter(Boolean);
+
+// ───────── 一覧 ─────────
 
 async function load() {
   $("an-list").innerHTML = '<p class="note">読み込み中…</p>';
@@ -42,20 +123,28 @@ function renderList() {
   $("an-list").innerHTML = items.map((a) => {
     const date = a.createdAt?.toDate ? a.createdAt.toDate().toLocaleString("ja-JP", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
     const push = a.pushSentAt ? "🔔 通知送信済み" : a.pushError ? `⚠️ 通知の送信に失敗: ${esc(a.pushError)}` : a.sendPush ? "🔔 通知待ち" : "";
+    const imgCount = (a.images || []).length;
     return `<div class="an-item ${a.visible ? "" : "an-hidden"}">
-      <div class="an-meta"><span class="an-kind an-${esc(a.kind)}">${esc(KIND_LABELS[a.kind] || a.kind)}</span>
-        <span>${esc(date)}</span><span>${a.visible ? "公開中" : "非公開"}</span><span>${push}</span></div>
-      <h4>${esc(a.title)}</h4>
-      <p class="an-body">${esc(a.body)}</p>
-      <div class="an-actions">
-        <button class="btn" data-edit="${esc(a.id)}">編集</button>
-        <button class="btn" data-toggle="${esc(a.id)}">${a.visible ? "非公開にする" : "公開する"}</button>
+      ${a.thumbnail?.url ? `<img class="an-item-thumb" src="${esc(a.thumbnail.url)}" alt="">` : ""}
+      <div class="an-item-main">
+        <div class="an-meta"><span class="an-kind an-${esc(a.kind)}">${esc(KIND_LABELS[a.kind] || a.kind)}</span>
+          <span>${esc(date)}</span><span>${a.visible ? "公開中" : "非公開"}</span><span>${push}</span>${imgCount ? `<span>🖼 ${imgCount}枚</span>` : ""}</div>
+        <h4>${esc(a.title)}</h4>
+        <p class="an-body">${esc(a.body)}</p>
+        <div class="an-actions">
+          <button class="btn" data-edit="${esc(a.id)}">編集</button>
+          <button class="btn" data-toggle="${esc(a.id)}">${a.visible ? "非公開にする" : "公開する"}</button>
+          <button class="btn danger" data-delete="${esc(a.id)}">削除</button>
+        </div>
       </div>
     </div>`;
   }).join("");
   $("an-list").querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => startEdit(b.dataset.edit); });
   $("an-list").querySelectorAll("[data-toggle]").forEach((b) => { b.onclick = () => toggleVisible(b.dataset.toggle); });
+  $("an-list").querySelectorAll("[data-delete]").forEach((b) => { b.onclick = () => remove(b.dataset.delete); });
 }
+
+// ───────── フォーム ─────────
 
 function updateCounts() {
   $("an-title-count").textContent = `${$("an-title").value.length} / 60`;
@@ -64,16 +153,20 @@ function updateCounts() {
 
 function resetForm() {
   editingId = null;
+  thumb = null;
+  images = [];
+  originalPaths = [];
   $("an-form").reset();
   $("an-visible").checked = true;
   $("an-push").checked = false;
   $("an-push").disabled = false;
-  $("an-push-note").textContent = "オンにすると、公開したときに通知をオンにしている全員へ1回だけ送ります。";
+  $("an-push-note").textContent = PUSH_NOTE;
   $("an-submit").textContent = "投稿する";
   $("an-cancel").hidden = true;
   $("an-form-title").textContent = "新しいお知らせ";
   $("an-status").textContent = "";
   updateCounts();
+  renderImages();
 }
 
 function startEdit(id) {
@@ -87,12 +180,16 @@ function startEdit(id) {
   $("an-push").checked = a.sendPush === true;
   // 通知は1回だけ。送ったあとは付け直せない
   $("an-push").disabled = !!a.pushSentAt;
-  $("an-push-note").textContent = a.pushSentAt ? "通知は送信済みです（もう一度は送れません）。" : "オンにすると、公開したときに通知をオンにしている全員へ1回だけ送ります。";
+  $("an-push-note").textContent = a.pushSentAt ? "通知は送信済みです（もう一度は送れません）。" : PUSH_NOTE;
+  thumb = a.thumbnail ? { ...a.thumbnail } : null;
+  images = (a.images || []).map((x) => ({ ...x }));
+  originalPaths = pathsOf(a);
   $("an-submit").textContent = "保存する";
   $("an-cancel").hidden = false;
   $("an-form-title").textContent = "お知らせを編集";
   $("an-status").textContent = "";
   updateCounts();
+  renderImages();
   $("an-form").scrollIntoView({ behavior: "smooth" });
 }
 
@@ -112,11 +209,20 @@ async function onSubmit(e) {
   $("an-submit").disabled = true;
   $("an-status").textContent = "保存しています…";
   try {
+    // 新規は先にIDを決めて、画像をそのIDのフォルダに置く
+    const docRef = editingId ? doc(db, "announcements", editingId) : doc(collection(db, "announcements"));
+    const savedThumb = thumb ? await upload(docRef.id, thumb, "thumb") : null;
+    const savedImages = [];
+    for (let i = 0; i < images.length; i++) savedImages.push(await upload(docRef.id, images[i], `image${i + 1}`));
+    const data = { kind, title, body, visible, sendPush, thumbnail: savedThumb, images: savedImages, updatedAt: serverTimestamp() };
     if (editingId) {
-      await updateDoc(doc(db, "announcements", editingId), { kind, title, body, visible, sendPush, updatedAt: serverTimestamp() });
+      await updateDoc(docRef, data);
     } else {
-      await addDoc(collection(db, "announcements"), { kind, title, body, visible, sendPush, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      await setDoc(docRef, { ...data, createdAt: serverTimestamp() });
     }
+    // 編集で外した画像は Storage からも消す
+    const kept = new Set(pathsOf({ thumbnail: savedThumb, images: savedImages }));
+    await removeFiles(originalPaths.filter((p) => !kept.has(p)));
     resetForm();
     $("an-status").textContent = willPush ? "保存しました。通知は数秒で届きます。" : "保存しました。";
     await load();
@@ -138,5 +244,19 @@ async function toggleVisible(id) {
     await load();
   } catch (err) {
     window.alert("変更できませんでした: " + err.message);
+  }
+}
+
+async function remove(id) {
+  const a = items.find((x) => x.id === id);
+  if (!a) return;
+  if (!window.confirm(`「${a.title}」を削除します。アプリからも消え、元に戻せません。よろしいですか？`)) return;
+  try {
+    await deleteDoc(doc(db, "announcements", id));
+    await removeFiles(pathsOf(a));
+    if (editingId === id) resetForm();
+    await load();
+  } catch (err) {
+    window.alert("削除できませんでした: " + err.message);
   }
 }

@@ -108,7 +108,8 @@ service cloud.firestore {
       allow create, update: if request.auth != null
                   && request.auth.uid == 'l5M6D7XvjwSvC15HJYHFdKZo0bz1'
                   && request.resource.data.keys().hasOnly(
-                       ['kind', 'title', 'body', 'visible', 'sendPush', 'createdAt', 'updatedAt', 'pushSentAt', 'pushError'])
+                       ['kind', 'title', 'body', 'visible', 'sendPush', 'createdAt', 'updatedAt', 'pushSentAt', 'pushError',
+                        'thumbnail', 'images'])
                   && request.resource.data.kind in ['info', 'update', 'issue']
                   && request.resource.data.title is string
                   && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 60
@@ -117,6 +118,11 @@ service cloud.firestore {
                   && request.resource.data.visible is bool
                   && request.resource.data.sendPush is bool
                   && request.resource.data.createdAt is timestamp
+                  // サムネイル {url, path} と本文の画像（{url, path} の一覧・6枚まで）。画像の本体は Storage の announcements/
+                  && (request.resource.data.get('thumbnail', null) == null
+                      || request.resource.data.thumbnail is map)
+                  && (!('images' in request.resource.data)
+                      || (request.resource.data.images is list && request.resource.data.images.size() <= 6))
                   && (resource == null
                       || (request.resource.data.get('pushSentAt', null) == resource.data.get('pushSentAt', null)
                           && request.resource.data.get('pushError', null) == resource.data.get('pushError', null)))

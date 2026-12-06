@@ -1,3 +1,5 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -17,18 +19,138 @@ String _formatDate(DateTime d) =>
 
 /// 運営からのお知らせの一覧（ホームのお知らせボタンから開く）
 ///
-/// 各お知らせは×（または左へスワイプ）でそのユーザーの一覧から消せる（端末ごと）
+/// 新しい順に1ページ10件（[kAnnouncementPageSize]）。下の「前へ」「次へ」でページを切り替える。
+/// ページは Firestore のカーソル（前のページの最後の文書）で読む。読んだページは画面を閉じるまで覚えておく
 /// 仕様: shared/docs/functions/お知らせ機能仕様書.md
-class AnnouncementListScreen extends ConsumerWidget {
+class AnnouncementListScreen extends ConsumerStatefulWidget {
   const AnnouncementListScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AnnouncementListScreen> createState() => _AnnouncementListScreenState();
+}
+
+class _AnnouncementListScreenState extends ConsumerState<AnnouncementListScreen> {
+  // 読んだページ（0始まり）と、各ページの最後の文書（次のページを読む起点）
+  final List<List<Announcement>> _pages = [];
+  final List<DocumentSnapshot<Map<String, dynamic>>> _pageEnds = [];
+  int _page = 0;
+  bool _hasNext = false;
+  // ページごとに、その次のページがあるか
+  final Map<int, bool> _hasNextAfter = {};
+  bool _loading = true;
+  bool _error = false;
+  final _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPage(0);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadPage(int page) async {
+    // 読んだことのあるページは読み直さない
+    if (page < _pages.length) {
+      setState(() {
+        _page = page;
+        _hasNext = _hasNextAfter[page] ?? false;
+      });
+      _scrollToTop();
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = false;
+    });
+    try {
+      var q = announcementsQuery().limit(kAnnouncementPageSize + 1);
+      if (page > 0) q = q.startAfterDocument(_pageEnds[page - 1]);
+      final snap = await q.get();
+      final docs = snap.docs;
+      final hasNext = docs.length > kAnnouncementPageSize;
+      final pageDocs = hasNext ? docs.sublist(0, kAnnouncementPageSize) : docs;
+      if (!mounted) return;
+      setState(() {
+        _pages.add(pageDocs.map(Announcement.fromDoc).toList());
+        if (pageDocs.isNotEmpty) _pageEnds.add(pageDocs.last);
+        _hasNextAfter[page] = hasNext;
+        _page = page;
+        _hasNext = hasNext;
+        _loading = false;
+      });
+      _scrollToTop();
+    } catch (e) {
+      debugPrint('⚠️ お知らせの読み込みに失敗: $e');
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = true;
+        });
+      }
+    }
+  }
+
+  void _scrollToTop() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final backgroundGradient = ref.watch(backgroundGradientProvider);
     final accentColor = ref.watch(accentColorProvider);
     final textColor = ref.watch(colorSettingsProvider).textColor;
-    final listAsync = ref.watch(shownAnnouncementsProvider);
     final read = ref.watch(readAnnouncementIdsProvider);
+
+    Widget body;
+    if (_loading && _page >= _pages.length) {
+      body = Center(child: CircularProgressIndicator(color: accentColor));
+    } else if (_error && _page >= _pages.length) {
+      body = _Message(text: 'お知らせを読み込めませんでした', textColor: textColor);
+    } else if (_pages.isEmpty || (_page == 0 && _pages[0].isEmpty)) {
+      body = _Message(text: 'お知らせはまだありません', textColor: textColor);
+    } else {
+      final list = _pages[_page];
+      final showPager = _page > 0 || _hasNext;
+      body = ListView(
+        controller: _scroll,
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          for (final a in list) ...[
+            _AnnouncementTile(
+              announcement: a,
+              unread: isAnnouncementUnread(a, read),
+              accentColor: accentColor,
+              textColor: textColor,
+              onTap: () {
+                ref.read(readAnnouncementIdsProvider.notifier).markRead(a.id);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => AnnouncementDetailScreen(announcement: a)),
+                );
+              },
+            ),
+            const SizedBox(height: 10),
+          ],
+          if (showPager)
+            _Pager(
+              page: _page,
+              hasPrev: _page > 0,
+              hasNext: _hasNext,
+              loading: _loading,
+              accentColor: accentColor,
+              textColor: textColor,
+              onPrev: () => _loadPage(_page - 1),
+              onNext: () => _loadPage(_page + 1),
+            ),
+        ],
+      );
+    }
 
     return Scaffold(
       extendBodyBehindAppBar: true,
@@ -43,53 +165,73 @@ class AnnouncementListScreen extends ConsumerWidget {
       ),
       body: Container(
         decoration: BoxDecoration(gradient: backgroundGradient),
-        child: SafeArea(
-          child: listAsync.when(
-            loading: () => Center(child: CircularProgressIndicator(color: accentColor)),
-            error: (e, st) => _Message(text: 'お知らせを読み込めませんでした', textColor: textColor),
-            data: (list) {
-              if (list.isEmpty) return _Message(text: 'お知らせはまだありません', textColor: textColor);
-              return ListView.separated(
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.all(16),
-                itemCount: list.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
-                itemBuilder: (context, i) {
-                  final a = list[i];
-                  void dismiss() {
-                    // 消したものは既読にもしておく（未読の数に残さない）
-                    ref.read(readAnnouncementIdsProvider.notifier).add(a.id);
-                    ref.read(dismissedAnnouncementIdsProvider.notifier).add(a.id);
-                  }
-                  return Dismissible(
-                    key: ValueKey(a.id),
-                    direction: DismissDirection.endToStart,
-                    onDismissed: (_) => dismiss(),
-                    background: Container(
-                      alignment: Alignment.centerRight,
-                      padding: const EdgeInsets.only(right: 20),
-                      child: Icon(Icons.delete_outline, color: textColor.withValues(alpha: 0.6)),
-                    ),
-                    child: _AnnouncementTile(
-                      announcement: a,
-                      unread: isAnnouncementUnread(a, read),
-                      accentColor: accentColor,
-                      textColor: textColor,
-                      onDismiss: dismiss,
-                      onTap: () {
-                        ref.read(readAnnouncementIdsProvider.notifier).add(a.id);
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (_) => AnnouncementDetailScreen(announcement: a)),
-                        );
-                      },
-                    ),
-                  );
-                },
-              );
-            },
+        child: SafeArea(child: body),
+      ),
+    );
+  }
+}
+
+class _Pager extends StatelessWidget {
+  final int page;
+  final bool hasPrev;
+  final bool hasNext;
+  final bool loading;
+  final Color accentColor;
+  final Color textColor;
+  final VoidCallback onPrev;
+  final VoidCallback onNext;
+
+  const _Pager({
+    required this.page,
+    required this.hasPrev,
+    required this.hasNext,
+    required this.loading,
+    required this.accentColor,
+    required this.textColor,
+    required this.onPrev,
+    required this.onNext,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextButton.styleFrom(foregroundColor: accentColor);
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 8),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          TextButton.icon(
+            style: style,
+            onPressed: hasPrev && !loading ? onPrev : null,
+            icon: const Icon(Icons.chevron_left_rounded),
+            label: const Text('前へ'),
           ),
-        ),
+          const SizedBox(width: 12),
+          Text('${page + 1}ページ', style: TextStyle(fontSize: 14, color: textColor)),
+          const SizedBox(width: 12),
+          // 次へは「アイコンが右」にする
+          TextButton(
+            style: style,
+            onPressed: hasNext && !loading ? onNext : null,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('次へ'),
+                if (loading)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: accentColor),
+                    ),
+                  )
+                else
+                  const Icon(Icons.chevron_right_rounded),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -131,13 +273,35 @@ class _KindChip extends StatelessWidget {
   }
 }
 
+/// ネットの画像（読み込み中・失敗のときは薄い枠だけ出す）
+class _NetImage extends StatelessWidget {
+  final String url;
+  final BoxFit fit;
+  final double? width;
+  final double? height;
+
+  const _NetImage({required this.url, this.fit = BoxFit.cover, this.width, this.height});
+
+  @override
+  Widget build(BuildContext context) {
+    final placeholder = Container(width: width, height: height, color: Colors.white.withValues(alpha: 0.2));
+    return CachedNetworkImage(
+      imageUrl: url,
+      fit: fit,
+      width: width,
+      height: height,
+      placeholder: (_, _) => placeholder,
+      errorWidget: (_, _, _) => placeholder,
+    );
+  }
+}
+
 class _AnnouncementTile extends StatelessWidget {
   final Announcement announcement;
   final bool unread;
   final Color accentColor;
   final Color textColor;
   final VoidCallback onTap;
-  final VoidCallback onDismiss;
 
   const _AnnouncementTile({
     required this.announcement,
@@ -145,7 +309,6 @@ class _AnnouncementTile extends StatelessWidget {
     required this.accentColor,
     required this.textColor,
     required this.onTap,
-    required this.onDismiss,
   });
 
   @override
@@ -167,6 +330,13 @@ class _AnnouncementTile extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (a.thumbnailUrl != null) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: _NetImage(url: a.thumbnailUrl!, width: 64, height: 64),
+              ),
+              const SizedBox(width: 12),
+            ],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -202,30 +372,13 @@ class _AnnouncementTile extends StatelessWidget {
                 ],
               ),
             ),
-            Column(
-              children: [
-                // 一覧から消す（このユーザーにだけ。端末ごと）
-                Semantics(
-                  button: true,
-                  label: 'このお知らせを一覧から消す',
-                  child: GestureDetector(
-                    onTap: onDismiss,
-                    behavior: HitTestBehavior.opaque,
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 8, bottom: 6),
-                      child: Icon(Icons.close_rounded, size: 18, color: textColor.withValues(alpha: 0.5)),
-                    ),
-                  ),
-                ),
-                if (unread)
-                  Container(
-                    margin: const EdgeInsets.only(left: 8),
-                    width: 9,
-                    height: 9,
-                    decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
-                  ),
-              ],
-            ),
+            if (unread)
+              Container(
+                margin: const EdgeInsets.only(left: 8, top: 4),
+                width: 9,
+                height: 9,
+                decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
+              ),
           ],
         ),
       ),
@@ -233,7 +386,7 @@ class _AnnouncementTile extends StatelessWidget {
   }
 }
 
-/// お知らせの本文
+/// お知らせの本文（サムネイル → 種類・日付 → タイトル → 本文 → 本文の画像）
 class AnnouncementDetailScreen extends ConsumerWidget {
   final Announcement announcement;
 
@@ -264,6 +417,13 @@ class AnnouncementDetailScreen extends ConsumerWidget {
             physics: const BouncingScrollPhysics(),
             padding: const EdgeInsets.all(20),
             children: [
+              if (a.thumbnailUrl != null) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: _NetImage(url: a.thumbnailUrl!, fit: BoxFit.fitWidth),
+                ),
+                const SizedBox(height: 16),
+              ],
               Row(
                 children: [
                   _KindChip(kind: a.kind, label: a.kindLabel, accentColor: accentColor),
@@ -284,6 +444,13 @@ class AnnouncementDetailScreen extends ConsumerWidget {
                 a.body,
                 style: TextStyle(fontSize: 15, height: 1.7, color: textColor),
               ),
+              for (final url in a.imageUrls) ...[
+                const SizedBox(height: 16),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: _NetImage(url: url, fit: BoxFit.fitWidth),
+                ),
+              ],
             ],
           ),
         ),
