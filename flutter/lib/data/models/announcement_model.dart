@@ -13,11 +13,11 @@ class Announcement {
   final String body;
   final DateTime createdAt;
 
-  /// サムネイル（一覧の小さい画像・本文の上の見出し画像）。無ければ null
+  /// サムネイル（一覧のカードの上と、本文の上に大きく出す横長の画像）。無ければ null
   final String? thumbnailUrl;
 
-  /// 本文の下に並べる画像（6枚まで）
-  final List<String> imageUrls;
+  /// 本文の画像（6枚まで）。本文の `[画像1]` が1枚目を指す。読めない画像は null（番号をずらさないため）
+  final List<String?> imageUrls;
 
   const Announcement({
     required this.id,
@@ -45,8 +45,36 @@ class Announcement {
       body: d['body'] is String ? d['body'] as String : '',
       createdAt: created is Timestamp ? created.toDate() : DateTime.fromMillisecondsSinceEpoch(0),
       thumbnailUrl: urlOf(d['thumbnail']),
-      imageUrls: images is List ? images.map(urlOf).whereType<String>().toList() : const [],
+      imageUrls: images is List ? images.map(urlOf).toList() : const [],
     );
+  }
+
+  /// 本文を文章と画像に分ける。本文の `[画像N]` の場所に N 枚目の画像を入れる。
+  /// 本文で使っていない画像は最後に順に並べる。無い番号の `[画像N]` は消す
+  List<AnnouncementBodyPart> get bodyParts {
+    final parts = <AnnouncementBodyPart>[];
+    final used = <int>{};
+    var last = 0;
+    void addText(String t) {
+      final trimmed = t.replaceAll(RegExp(r'^\n+|\n+$'), '');
+      if (trimmed.trim().isNotEmpty) parts.add(AnnouncementBodyPart.text(trimmed));
+    }
+    for (final m in kAnnouncementImageToken.allMatches(body)) {
+      addText(body.substring(last, m.start));
+      last = m.end;
+      final i = int.parse(m.group(1)!) - 1;
+      final url = i >= 0 && i < imageUrls.length ? imageUrls[i] : null;
+      if (url != null) {
+        parts.add(AnnouncementBodyPart.image(url));
+        used.add(i);
+      }
+    }
+    addText(body.substring(last));
+    for (var i = 0; i < imageUrls.length; i++) {
+      final url = imageUrls[i];
+      if (url != null && !used.contains(i)) parts.add(AnnouncementBodyPart.image(url));
+    }
+    return parts;
   }
 
   /// 一覧・詳細に出す種類の名前
@@ -55,4 +83,16 @@ class Announcement {
         'issue' => '不具合',
         _ => 'お知らせ',
       };
+}
+
+/// 本文の中の画像の場所の印（運営ダッシュボードの「本文に画像を入れる」が入れる）
+final RegExp kAnnouncementImageToken = RegExp(r'\[画像(\d+)\]');
+
+/// 本文の一部（文章か画像のどちらか）
+class AnnouncementBodyPart {
+  final String? text;
+  final String? imageUrl;
+
+  const AnnouncementBodyPart.text(String this.text) : imageUrl = null;
+  const AnnouncementBodyPart.image(String this.imageUrl) : text = null;
 }

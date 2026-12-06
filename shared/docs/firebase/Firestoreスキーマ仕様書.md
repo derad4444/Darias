@@ -780,8 +780,8 @@ Android（`validateGooglePlayReceipt`）のみ書き込むフィールド:
 - **visible**: `boolean` - 公開中か（false は下書き・取り下げ）
 - **sendPush**: `boolean` - 公開したときにプッシュ通知も送るか
 - **createdAt** / **updatedAt**: `timestamp`
-- **thumbnail**: `map | null` - サムネイル `{url, path}`（画像は Storage の `announcements/{id}/`）
-- **images**: `array<map>` - 本文の画像 `{url, path}`（6枚まで）
+- **thumbnail**: `map | null` - サムネイル `{url, path}`。横3:縦1（画像は Storage の `announcements/{id}/`）
+- **images**: `array<map>` - 本文の画像 `{url, path}`（6枚まで）。本文の `[画像N]` が N 枚目を指す
 - **pushSentAt**: `timestamp` - 通知を送った時刻。Cloud Function `announcementPush` だけが書く。あれば二度と送らない
 - **pushError**: `string` - 通知の送信に失敗したときの内容。`announcementPush` だけが書く
 

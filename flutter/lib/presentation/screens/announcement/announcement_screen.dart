@@ -7,6 +7,9 @@ import '../../../data/models/announcement_model.dart';
 import '../../providers/announcement_provider.dart';
 import '../../providers/theme_provider.dart';
 
+/// サムネイルの縦横比（横3:縦1）。運営ダッシュボードもこの比率で切り抜いて上げる
+const double kAnnouncementThumbAspect = 3;
+
 /// 種類ごとの印の色（不具合は目立つ色）
 Color announcementKindColor(String kind, Color accentColor) => switch (kind) {
       'issue' => const Color(0xFFE5533D),
@@ -14,8 +17,8 @@ Color announcementKindColor(String kind, Color accentColor) => switch (kind) {
       _ => accentColor,
     };
 
-String _formatDate(DateTime d) =>
-    '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
+String _two(int n) => n.toString().padLeft(2, '0');
+String _formatDate(DateTime d) => '${d.year}/${_two(d.month)}/${_two(d.day)} ${_two(d.hour)}:${_two(d.minute)}';
 
 /// 運営からのお知らせの一覧（ホームのお知らせボタンから開く）
 ///
@@ -262,40 +265,62 @@ class _KindChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = announcementKindColor(kind, accentColor);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.6)),
+        gradient: LinearGradient(colors: [color.withValues(alpha: 0.75), color]),
+        borderRadius: BorderRadius.circular(12),
       ),
-      child: Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: color)),
+      child: Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white)),
+    );
+  }
+}
+
+/// 未読・既読の印（未読は赤い「NEW」、既読は薄い「既読」）
+class _ReadMark extends StatelessWidget {
+  final bool unread;
+  final Color textColor;
+
+  const _ReadMark({required this.unread, required this.textColor});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!unread) {
+      return Text('既読', style: TextStyle(fontSize: 11, color: textColor.withValues(alpha: 0.45)));
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(color: const Color(0xFFFF3B30), borderRadius: BorderRadius.circular(8)),
+      child: const Text('NEW', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white)),
     );
   }
 }
 
 /// ネットの画像（読み込み中・失敗のときは薄い枠だけ出す）
+///
+/// 本文の画像（fitWidth）は高さが決まっていないので、読み込み中の枠は高さ160にする
 class _NetImage extends StatelessWidget {
   final String url;
   final BoxFit fit;
-  final double? width;
-  final double? height;
 
-  const _NetImage({required this.url, this.fit = BoxFit.cover, this.width, this.height});
+  const _NetImage({required this.url, this.fit = BoxFit.cover});
 
   @override
   Widget build(BuildContext context) {
-    final placeholder = Container(width: width, height: height, color: Colors.white.withValues(alpha: 0.2));
+    final placeholder = Container(
+      height: fit == BoxFit.fitWidth ? 160 : null,
+      color: Colors.white.withValues(alpha: 0.2),
+    );
     return CachedNetworkImage(
       imageUrl: url,
       fit: fit,
-      width: width,
-      height: height,
+      width: double.infinity,
       placeholder: (_, _) => placeholder,
       errorWidget: (_, _, _) => placeholder,
     );
   }
 }
 
+/// 一覧のカード。サムネイルがあればカードの上に横長で大きく出し、その下に種類・日時・タイトル
 class _AnnouncementTile extends StatelessWidget {
   final Announcement announcement;
   final bool unread;
@@ -317,27 +342,29 @@ class _AnnouncementTile extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.all(14),
+        clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: unread ? 0.25 : 0.12),
-          borderRadius: BorderRadius.circular(12),
+          color: Colors.white.withValues(alpha: unread ? 0.55 : 0.35),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: a.kind == 'issue'
-                ? announcementKindColor(a.kind, accentColor).withValues(alpha: 0.5)
-                : Colors.white.withValues(alpha: 0.2),
+                ? announcementKindColor(a.kind, accentColor).withValues(alpha: 0.6)
+                : Colors.white.withValues(alpha: 0.5),
           ),
+          boxShadow: [
+            BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 8, offset: const Offset(0, 3)),
+          ],
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (a.thumbnailUrl != null) ...[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: _NetImage(url: a.thumbnailUrl!, width: 64, height: 64),
+            if (a.thumbnailUrl != null)
+              AspectRatio(
+                aspectRatio: kAnnouncementThumbAspect,
+                child: _NetImage(url: a.thumbnailUrl!),
               ),
-              const SizedBox(width: 12),
-            ],
-            Expanded(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -345,40 +372,27 @@ class _AnnouncementTile extends StatelessWidget {
                     children: [
                       _KindChip(kind: a.kind, label: a.kindLabel, accentColor: accentColor),
                       const SizedBox(width: 8),
-                      Text(
-                        _formatDate(a.createdAt),
-                        style: TextStyle(fontSize: 12, color: textColor.withValues(alpha: 0.6)),
+                      Expanded(
+                        child: Text(
+                          _formatDate(a.createdAt),
+                          style: TextStyle(fontSize: 12, color: textColor.withValues(alpha: 0.6)),
+                        ),
                       ),
+                      _ReadMark(unread: unread, textColor: textColor),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   Text(
                     a.title,
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: 16,
                       fontWeight: unread ? FontWeight.bold : FontWeight.w500,
-                      color: textColor,
+                      color: textColor.withValues(alpha: unread ? 1 : 0.8),
                     ),
                   ),
-                  if (a.body.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      a.body,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, height: 1.4, color: textColor.withValues(alpha: 0.75)),
-                    ),
-                  ],
                 ],
               ),
             ),
-            if (unread)
-              Container(
-                margin: const EdgeInsets.only(left: 8, top: 4),
-                width: 9,
-                height: 9,
-                decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
-              ),
           ],
         ),
       ),
@@ -420,7 +434,10 @@ class AnnouncementDetailScreen extends ConsumerWidget {
               if (a.thumbnailUrl != null) ...[
                 ClipRRect(
                   borderRadius: BorderRadius.circular(12),
-                  child: _NetImage(url: a.thumbnailUrl!, fit: BoxFit.fitWidth),
+                  child: AspectRatio(
+                    aspectRatio: kAnnouncementThumbAspect,
+                    child: _NetImage(url: a.thumbnailUrl!),
+                  ),
                 ),
                 const SizedBox(height: 16),
               ],
@@ -440,17 +457,20 @@ class AnnouncementDetailScreen extends ConsumerWidget {
                 style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: textColor),
               ),
               const SizedBox(height: 16),
-              SelectableText(
-                a.body,
-                style: TextStyle(fontSize: 15, height: 1.7, color: textColor),
-              ),
-              for (final url in a.imageUrls) ...[
-                const SizedBox(height: 16),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: _NetImage(url: url, fit: BoxFit.fitWidth),
+              // 本文の [画像N] の場所に画像を入れる（Announcement.bodyParts）
+              for (final part in a.bodyParts)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: part.imageUrl != null
+                      ? ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: _NetImage(url: part.imageUrl!, fit: BoxFit.fitWidth),
+                        )
+                      : SelectableText(
+                          part.text!,
+                          style: TextStyle(fontSize: 15, height: 1.7, color: textColor),
+                        ),
                 ),
-              ],
             ],
           ),
         ),

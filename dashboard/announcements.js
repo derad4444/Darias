@@ -12,9 +12,14 @@ import {
 
 const KIND_LABELS = { info: "お知らせ", update: "アップデート", issue: "不具合" };
 const MAX_IMAGES = 6;
-// 縮める大きさ（長い辺のピクセル）。サムネイルは一覧の小さい枠と本文の上の見出し画像に使う
-const THUMB_SIZE = 800;
+// サムネイルは一覧のカードの上と本文の上に横長で大きく出す。横3:縦1に中央で切り抜いて 1200×400 にする
+// （アプリの kAnnouncementThumbAspect と同じ比率）
+const THUMB_W = 1200;
+const THUMB_H = 400;
+// 本文の画像は長い辺をこの大きさまで縮める
 const IMAGE_SIZE = 1600;
+// 本文の中の画像の場所の印（アプリの kAnnouncementImageToken と同じ形）
+const TOKEN = /\[画像(\d+)\]/g;
 const PUSH_NOTE = "オンにすると、公開したときに通知をオンにしている全員へ1回だけ送ります。";
 
 const $ = (id) => document.getElementById(id);
@@ -29,6 +34,8 @@ let thumb = null;
 let images = [];
 // 保存前の画像（消したら Storage からも消す）
 let originalPaths = [];
+// 本文の最後のカーソル位置（画像を選ぶボタンを押すとカーソルが外れるため）
+let lastCaret = null;
 
 export function initAnnouncements(app, firestore) {
   db = firestore;
@@ -40,35 +47,57 @@ export function initAnnouncements(app, firestore) {
     const f = e.target.files[0];
     e.target.value = "";
     if (!f) return;
-    thumb = await prepare(f, THUMB_SIZE);
+    thumb = await prepare(f, { cropW: THUMB_W, cropH: THUMB_H });
     renderImages();
   };
   $("an-images-input").onchange = async (e) => {
     const files = [...e.target.files];
     e.target.value = "";
+    // 本文のカーソルの位置に [画像N] を入れる（カーソルが無ければ最後）
+    const body = $("an-body");
+    let pos = lastCaret ?? body.value.length;
     for (const f of files) {
       if (images.length >= MAX_IMAGES) break;
-      images.push(await prepare(f, IMAGE_SIZE));
+      images.push(await prepare(f, { max: IMAGE_SIZE }));
+      const token = `\n[画像${images.length}]\n`;
+      body.value = body.value.slice(0, pos) + token + body.value.slice(pos);
+      pos += token.length;
     }
+    lastCaret = pos;
+    updateCounts();
     renderImages();
   };
+  // 画像を選ぶボタンを押すと本文のカーソルが外れるので、最後の位置を覚えておく
+  $("an-body").onblur = () => { lastCaret = $("an-body").selectionStart; };
   resetForm();
   load();
 }
 
 // ───────── 画像 ─────────
 
-/** 画像を長い辺 max ピクセルまで縮めて JPEG にする（Storage と通信量を小さくするため） */
-async function prepare(file, max) {
+/**
+ * 画像を JPEG にする（Storage と通信量を小さくするため）
+ * {max}: 長い辺を max ピクセルまで縮める / {cropW, cropH}: その縦横比に中央で切り抜いてその大きさにする
+ */
+async function prepare(file, { max, cropW, cropH }) {
   const bmp = await createImageBitmap(file);
-  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  let sx = 0, sy = 0, sw = bmp.width, sh = bmp.height, w, h;
+  if (cropW) {
+    const ratio = cropW / cropH;
+    if (sw / sh > ratio) { sw = sh * ratio; sx = (bmp.width - sw) / 2; } else { sh = sw / ratio; sy = (bmp.height - sh) / 2; }
+    const scale = Math.min(1, cropW / sw);
+    w = Math.round(sw * scale); h = Math.round(sh * scale);
+  } else {
+    const scale = Math.min(1, max / Math.max(sw, sh));
+    w = Math.round(sw * scale); h = Math.round(sh * scale);
+  }
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bmp.width * scale);
-  canvas.height = Math.round(bmp.height * scale);
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#fff"; // 透明な部分は白にする（JPEG は透明を持てない）
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, w, h);
   const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.85));
   return { blob, preview: URL.createObjectURL(blob) };
 }
@@ -78,13 +107,28 @@ function renderImages() {
     ? `<div class="an-img"><img src="${esc(thumb.url || thumb.preview)}" alt="サムネイル"><button type="button" class="an-img-del" data-thumb aria-label="サムネイルを外す">×</button></div>`
     : "";
   $("an-images-preview").innerHTML = images.map((im, i) =>
-    `<div class="an-img"><img src="${esc(im.url || im.preview)}" alt="画像${i + 1}"><button type="button" class="an-img-del" data-image="${i}" aria-label="画像${i + 1}を外す">×</button></div>`).join("");
+    `<div class="an-img"><img src="${esc(im.url || im.preview)}" alt="画像${i + 1}"><span class="an-img-no">画像${i + 1}</span><button type="button" class="an-img-del" data-image="${i}" aria-label="画像${i + 1}を外す">×</button></div>`).join("");
   $("an-images-count").textContent = `${images.length} / ${MAX_IMAGES}`;
   $("an-images-input").disabled = images.length >= MAX_IMAGES;
   $("an-thumb-preview").querySelectorAll("[data-thumb]").forEach((b) => { b.onclick = () => { thumb = null; renderImages(); }; });
   $("an-images-preview").querySelectorAll("[data-image]").forEach((b) => {
-    b.onclick = () => { images.splice(Number(b.dataset.image), 1); renderImages(); };
+    b.onclick = () => { removeImage(Number(b.dataset.image)); };
   });
+}
+
+/** 本文の画像を外す。本文のその印を消し、後ろの画像の番号を1つずつ詰める */
+function removeImage(index) {
+  images.splice(index, 1);
+  const body = $("an-body");
+  body.value = body.value
+      .replace(TOKEN, (m, n) => {
+        const k = Number(n) - 1;
+        if (k === index) return "";
+        return k > index ? `[画像${k}]` : m;
+      })
+      .replace(/\n{3,}/g, "\n\n");
+  updateCounts();
+  renderImages();
 }
 
 /** まだ上げていない画像を Storage に上げて {url, path} にする */
@@ -156,6 +200,7 @@ function resetForm() {
   thumb = null;
   images = [];
   originalPaths = [];
+  lastCaret = null;
   $("an-form").reset();
   $("an-visible").checked = true;
   $("an-push").checked = false;
@@ -184,6 +229,7 @@ function startEdit(id) {
   thumb = a.thumbnail ? { ...a.thumbnail } : null;
   images = (a.images || []).map((x) => ({ ...x }));
   originalPaths = pathsOf(a);
+  lastCaret = null;
   $("an-submit").textContent = "保存する";
   $("an-cancel").hidden = false;
   $("an-form-title").textContent = "お知らせを編集";
