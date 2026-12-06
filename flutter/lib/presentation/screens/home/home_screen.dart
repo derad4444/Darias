@@ -423,7 +423,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     final growthLevel = ref.watch(growthLevelProvider).valueOrNull ?? 0;
     // 未読の日記の件数を履歴ボタンの右上にバッジ表示する
     final unreadDiaryCount = ref.watch(unreadDiaryCountProvider).valueOrNull ?? 0;
-    // 未読のお知らせの件数を右上のベルにバッジ表示する
+    // 未読のお知らせの件数をベルにバッジ表示する
     final unreadAnnouncementCount = ref.watch(unreadAnnouncementCountProvider);
     final size = MediaQuery.of(context).size;
 
@@ -507,6 +507,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Row(
                         children: [
+                          // 運営からのお知らせ（バッジのバーの上・左端。未読の件数を赤丸で出す）
+                          _AnnouncementBell(
+                            unreadCount: unreadAnnouncementCount,
+                            accentColor: accentColor,
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => const AnnouncementListScreen()),
+                            ),
+                          ),
                           const Spacer(),
                           // デイリーミッションボタン
                           ref.watch(dailyMissionProvider).maybeWhen(
@@ -681,20 +690,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                     ),
                   ),
                 ),
-
-              // 運営からのお知らせ（未読の件数を赤丸で出す）
-              Positioned(
-                top: 8,
-                right: 12,
-                child: _AnnouncementBell(
-                  unreadCount: unreadAnnouncementCount,
-                  accentColor: accentColor,
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const AnnouncementListScreen()),
-                  ),
-                ),
-              ),
             ],
           );
         },
@@ -2242,7 +2237,7 @@ class _TypeEvolutionDialogState extends ConsumerState<_TypeEvolutionDialog>
 }
 
 /// アプリアイコン風の件数バッジ（赤丸＋白抜き数字）
-/// ホーム右上のお知らせのベル
+/// ホームのお知らせのベル（バッジのバーの上・左端）
 class _AnnouncementBell extends StatelessWidget {
   final int unreadCount;
   final Color accentColor;
@@ -2261,8 +2256,9 @@ class _AnnouncementBell extends StatelessWidget {
           clipBehavior: Clip.none,
           children: [
             Container(
-              width: 40,
-              height: 40,
+              // 右側の「履歴」ボタンと同じ高さにそろえる
+              width: 36,
+              height: 36,
               decoration: BoxDecoration(
                 color: Colors.white.withValues(alpha: 0.3),
                 shape: BoxShape.circle,

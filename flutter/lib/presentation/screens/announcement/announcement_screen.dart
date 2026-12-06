@@ -15,7 +15,7 @@ Color announcementKindColor(String kind, Color accentColor) => switch (kind) {
 String _formatDate(DateTime d) =>
     '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
 
-/// 運営からのお知らせの一覧（ホーム右上のベルから開く）
+/// 運営からのお知らせの一覧（ホームのベルから開く）
 /// 仕様: shared/docs/functions/お知らせ機能仕様書.md
 class AnnouncementListScreen extends ConsumerWidget {
   const AnnouncementListScreen({super.key});
