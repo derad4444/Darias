@@ -56,6 +56,7 @@
         <button role="tab" data-tab="ads">💰 広告</button>
         <button role="tab" data-tab="sns">📣 SNS</button>
         <button role="tab" data-tab="personality">🔮 性格</button>
+        <button role="tab" data-tab="announcements">📢 お知らせ</button>
       </nav>
     </div>
 
@@ -140,6 +141,42 @@
           <div class="card"><div class="card-head"><h3>成長段階</h3><button class="help" data-help="stages" aria-label="説明">?</button></div><div id="ps-stages"></div></div>
           <div class="card"><div class="card-head"><h3>バッジ診断で答えた数</h3><button class="help" data-help="badges" aria-label="説明">?</button></div><div id="ps-badges"></div></div>
           <div class="card"><div class="card-head"><h3>性別</h3><button class="help" data-help="gender" aria-label="説明">?</button></div><div id="ps-gender"></div></div>
+        </div>
+      </section>
+
+      <section id="tab-announcements" class="tab" hidden>
+        <p class="note">アプリのホーム右上のベルから見られるお知らせです。公開するとすぐアプリに出ます。</p>
+        <div class="grid">
+          <div class="card">
+            <div class="card-head"><h3 id="an-form-title">新しいお知らせ</h3></div>
+            <form id="an-form" class="an-form">
+              <label>種類
+                <select id="an-kind">
+                  <option value="info">お知らせ</option>
+                  <option value="update">アップデート</option>
+                  <option value="issue">不具合</option>
+                </select>
+              </label>
+              <label>タイトル <span id="an-title-count" class="muted"></span>
+                <input id="an-title" type="text" maxlength="60" required placeholder="例: 一部の方でチャットが返ってこない不具合について">
+              </label>
+              <label>本文 <span id="an-body-count" class="muted"></span>
+                <textarea id="an-body" rows="8" maxlength="2000" placeholder="何が起きているか・いつ直るか・ユーザーにしてほしいこと"></textarea>
+              </label>
+              <label class="an-check"><input id="an-visible" type="checkbox" checked> 公開する（オフなら下書きとして保存）</label>
+              <label class="an-check"><input id="an-push" type="checkbox"> 通知も送る</label>
+              <p id="an-push-note" class="note"></p>
+              <div class="an-actions">
+                <button id="an-submit" class="btn primary" type="submit">投稿する</button>
+                <button id="an-cancel" class="btn" type="button" hidden>編集をやめる</button>
+              </div>
+              <p id="an-status" class="note" role="status"></p>
+            </form>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>これまでのお知らせ</h3></div>
+            <div id="an-list"></div>
+          </div>
         </div>
       </section>
     </main>

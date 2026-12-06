@@ -17,6 +17,8 @@ const firebaseConfig = {
 };
 // 運営者のアカウント（kaosud@gmail.com）の UID。firestore.rules の admin_metrics と同じ
 const ADMIN_UID = "l5M6D7XvjwSvC15HJYHFdKZo0bz1";
+import { initAnnouncements } from "./announcements.js";
+
 const COLLECT_URL = "https://reels-bot-oh2poc3uba-an.a.run.app/collect-metrics-now";
 // 自分会議の実施数は Firestore の記録から全期間を数えているので、記録の無い日は0件として扱う（アプリの公開日から）
 const MEETINGS_START = "2025-10-01";
@@ -113,6 +115,7 @@ onAuthStateChanged(auth, async (user) => {
   }
   $("login").hidden = true;
   $("app").hidden = false;
+  initAnnouncements(db);
   await loadAll();
 });
 
@@ -121,6 +124,8 @@ document.querySelectorAll(".tabs button").forEach((btn) => {
   btn.onclick = () => {
     document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", b === btn));
     document.querySelectorAll(".tab").forEach((t) => { t.hidden = t.id !== "tab-" + btn.dataset.tab; });
+    // お知らせのタブでは期間の切り替えを使わない
+    document.querySelector(".controls").hidden = btn.dataset.tab === "announcements";
     hideHelp();
     remember("dash-tab", btn.dataset.tab);
   };

@@ -25,6 +25,7 @@ import '../../providers/character_provider.dart';
 import '../../providers/badge_provider.dart';
 import '../../widgets/badge_sheet.dart';
 import '../../../core/constants/badges.dart';
+import '../../providers/announcement_provider.dart';
 import '../../providers/diary_provider.dart';
 import '../../providers/dream_provider.dart';
 import '../../widgets/dream_select_sheet.dart';
@@ -38,6 +39,7 @@ import '../../widgets/daily_mission_sheet.dart';
 import '../../../data/models/daily_mission_model.dart';
 import 'chat_opener.dart';
 import '../../../data/services/analytics_service.dart';
+import '../announcement/announcement_screen.dart';
 import '../history/unified_history_screen.dart';
 
 /// iOS版HomeViewと同じデザインのホーム画面
@@ -131,6 +133,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
   ///
   /// - `diary`（日記を書きました） → 履歴画面の日記タブ
   /// - `weekly`（今週のふりかえり） → ホーム画面（タブを戻すだけ）
+  /// - `announcement`（運営からのお知らせ） → お知らせの一覧
   ///
   /// 遷移を NotificationService 側でやらないのは、アプリ終了状態から通知で
   /// 起動したときにまだ Navigator も Riverpod のスコープも無いため。
@@ -143,6 +146,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     // どの通知から来てもまずホームタブに戻す
     ref.read(selectedTabProvider.notifier).state = homeTabIndex;
 
+    if (type == 'announcement') {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => const AnnouncementListScreen()));
+      return;
+    }
     if (type != 'diary') return;
 
     final characterId = await _waitForCharacterId();
@@ -416,6 +423,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     final growthLevel = ref.watch(growthLevelProvider).valueOrNull ?? 0;
     // 未読の日記の件数を履歴ボタンの右上にバッジ表示する
     final unreadDiaryCount = ref.watch(unreadDiaryCountProvider).valueOrNull ?? 0;
+    // 未読のお知らせの件数を右上のベルにバッジ表示する
+    final unreadAnnouncementCount = ref.watch(unreadAnnouncementCountProvider);
     final size = MediaQuery.of(context).size;
 
     return Scaffold(
@@ -672,6 +681,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                     ),
                   ),
                 ),
+
+              // 運営からのお知らせ（未読の件数を赤丸で出す）
+              Positioned(
+                top: 8,
+                right: 12,
+                child: _AnnouncementBell(
+                  unreadCount: unreadAnnouncementCount,
+                  accentColor: accentColor,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const AnnouncementListScreen()),
+                  ),
+                ),
+              ),
             ],
           );
         },
@@ -2219,6 +2242,53 @@ class _TypeEvolutionDialogState extends ConsumerState<_TypeEvolutionDialog>
 }
 
 /// アプリアイコン風の件数バッジ（赤丸＋白抜き数字）
+/// ホーム右上のお知らせのベル
+class _AnnouncementBell extends StatelessWidget {
+  final int unreadCount;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  const _AnnouncementBell({required this.unreadCount, required this.accentColor, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: unreadCount > 0 ? 'お知らせ 未読$unreadCount件' : 'お知らせ',
+      child: GestureDetector(
+        onTap: onTap,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.3),
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.1),
+                    blurRadius: 4,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Icon(
+                unreadCount > 0 ? Icons.notifications_active_rounded : Icons.notifications_none_rounded,
+                size: 22,
+                color: accentColor,
+              ),
+            ),
+            if (unreadCount > 0)
+              Positioned(top: -4, right: -4, child: _CountBadge(count: unreadCount)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _CountBadge extends StatelessWidget {
   final int count;
 

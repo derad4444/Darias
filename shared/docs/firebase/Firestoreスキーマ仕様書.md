@@ -2,8 +2,8 @@
 
 > このドキュメントはFirestoreデータベースの完全なコレクション構造とフィールド定義を示しています。
 
-**最終更新日**: 2026-11-30（成長5段階: `users.growthLevel`・`users.updateNoticeAt`・`personalityMeta/current.pendingCompatibilityUnlock`・`personalityHistory.growthLevel`・`system/app_version` を追加。`growthStage` は古い版のアプリのために書き続ける。rules で本人は `growthLevel`・`growthStage` を0にしか書けないようにした）。2026-11-04（`subscription/**` と `users.subscriptionStatus` を本人が書けないようにした。`subscription/current` に `google_play_state` を追加し、`purchase_token`・`transaction_id`・`original_transaction_id` にコレクショングループの索引を追加。2026-10-27: `contacts` にAIの内容の報告を追加。2026-10-10: 運営ダッシュボードの `admin_metrics` を追加。2026-10-07: 性格の判定をバッジ診断に合わせ、`personalityBadges/current` を追加。`growthStage`・軸スコア・性格履歴・`personalityMeta` の記述と rules を更新）
-**トップレベルコレクション**: 12
+**最終更新日**: 2026-12-06（運営からのお知らせ `announcements` を追加。読めるのは公開中のものだけ、書けるのは運営者だけ）。2026-11-30（成長5段階: `users.growthLevel`・`users.updateNoticeAt`・`personalityMeta/current.pendingCompatibilityUnlock`・`personalityHistory.growthLevel`・`system/app_version` を追加。`growthStage` は古い版のアプリのために書き続ける。rules で本人は `growthLevel`・`growthStage` を0にしか書けないようにした）。2026-11-04（`subscription/**` と `users.subscriptionStatus` を本人が書けないようにした。`subscription/current` に `google_play_state` を追加し、`purchase_token`・`transaction_id`・`original_transaction_id` にコレクショングループの索引を追加。2026-10-27: `contacts` にAIの内容の報告を追加。2026-10-10: 運営ダッシュボードの `admin_metrics` を追加。2026-10-07: 性格の判定をバッジ診断に合わせ、`personalityBadges/current` を追加。`growthStage`・軸スコア・性格履歴・`personalityMeta` の記述と rules を更新）
+**トップレベルコレクション**: 13
 
 ---
 
@@ -769,6 +769,26 @@ Android（`validateGooglePlayReceipt`）のみ書き込むフィールド:
 
 ---
 
+## `announcements`
+
+**用途**: 運営からのお知らせ（アップデート・不具合・お知らせ）。アプリのホーム右上のベルの一覧に出す。仕様は [お知らせ機能仕様書](../functions/お知らせ機能仕様書.md)
+**ドキュメントID**: 自動ID（運営ダッシュボードが `addDoc` で作る）
+
+- **kind**: `string` - `info`（お知らせ）/ `update`（アップデート）/ `issue`（不具合）
+- **title**: `string` - 1〜60文字
+- **body**: `string` - 2000文字まで
+- **visible**: `boolean` - 公開中か（false は下書き・取り下げ）
+- **sendPush**: `boolean` - 公開したときにプッシュ通知も送るか
+- **createdAt** / **updatedAt**: `timestamp`
+- **pushSentAt**: `timestamp` - 通知を送った時刻。Cloud Function `announcementPush` だけが書く。あれば二度と送らない
+- **pushError**: `string` - 通知の送信に失敗したときの内容。`announcementPush` だけが書く
+
+**索引**: `visible` 昇順 + `createdAt` 降順
+
+**アクセス権限**: 読み取りはログインしているユーザー（`visible == true` のものだけ。一覧は `where('visible','==',true)` が必須）と運営者（全部）。作成・更新・削除は運営者だけ（項目・種類・文字数・型を確かめ、`pushSentAt`・`pushError` は変えられない）
+
+---
+
 ## `compatibilityCache`
 
 **用途**: 相性診断のカテゴリ別 AI 生成結果をキャッシュ。同じ BIG5 スコアの組み合わせ × カテゴリに対して再生成を省略する
@@ -942,6 +962,7 @@ Big5Analysis/{personalityKey}
 | `shared_meetings` | 認証ユーザー（単体取得のみ） | Cloud Functionのみ |
 | `contacts` | 不可 | 認証ユーザー（作成のみ） |
 | `system` | 全員 | 不可 |
+| `announcements` | 認証ユーザー（公開中のものだけ）・運営者（全部） | 運営者のアカウントだけ（`pushSentAt`・`pushError` は Cloud Function だけ） |
 | `compatibilityCache` | 不可（CF経由のみ） | Cloud Functionのみ |
 | `admin_metrics/**` | 運営者のアカウント（`kaosud@gmail.com` の UID）だけ | 不可（reels-bot の collector が Admin SDK で書く） |
 

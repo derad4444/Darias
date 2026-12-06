@@ -263,3 +263,21 @@ select { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 8px; b
   .f-step { grid-template-columns: 76px 1fr 44px; }
   .f-conv { margin-left: 84px; }
 }
+
+/* お知らせタブ */
+.an-form { display: flex; flex-direction: column; gap: 12px; }
+.an-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-2); }
+.an-form input[type="text"], .an-form textarea { font: inherit; font-size: 14px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.an-form textarea { resize: vertical; line-height: 1.6; }
+.an-form .an-check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
+.an-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.an-actions .btn.primary { margin-top: 0; }
+.an-item { border-top: 1px solid var(--border); padding: 12px 0; }
+.an-item:first-child { border-top: none; padding-top: 0; }
+.an-item h4 { margin: 6px 0 4px; font-size: 15px; }
+.an-item.an-hidden { opacity: .55; }
+.an-meta { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--muted); }
+.an-kind { font-weight: 600; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--border); color: var(--text); }
+.an-kind.an-update { border-color: var(--good-border); background: var(--good-bg); }
+.an-kind.an-issue { border-color: var(--bad-border); background: var(--bad-bg); }
+.an-body { white-space: pre-wrap; font-size: 13px; color: var(--text-2); margin: 0 0 8px; max-height: 8.5em; overflow: hidden; }

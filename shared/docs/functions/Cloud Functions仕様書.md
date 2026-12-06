@@ -2,9 +2,9 @@
 
 > DARIAS バックエンドの Cloud Functions 一覧と構成
 
-**最終更新日**: 2026-11-30（成長5段階: `generateCharacterReply` に `appVersion` を追加し、送らない古い版には返答でアップデートを1日1回案内する。性格の計算は成長段階が上がったとき。`diagnoseCompatibility` は両者が幼少期（`growthLevel` 2）以上かを確かめる）。2026-11-27（「サブスクリプション管理」の経路を現在の Flutter の実装に合わせた）。2026-11-04（`generateCharacterReply`・`generateDiary`・`generateSixPersonMeeting` のプレミアム判定をサーバーの `isPremiumUser`（`src/utils/subscription.js`）に一本化し、アプリから送られる `isPremium` を使わないようにした。Google Play の通知（RTDN）を受ける `googlePlayNotification`（Pub/Sub）を追加。Google Play API を `subscriptionsv2` に変更。`checkSubscriptionStatus` は Google Play の分を Google に問い合わせて自動更新を反映する。Google Play API の認証を `darias-play` へのなりすましに変更（`src/utils/googlePlay.js`）。2026-10-26: `checkSubscriptionStatus` はユーザー文書がない場合にサブスクリプション側だけ更新する。2026-10-10: 性格タイプ統計 `PersonalityStatsMetadata` の集計は運営ダッシュボードの collector が行う。2026-10-08: パスワード再設定メールを送る `sendPasswordResetMail` を追加。2026-10-07: バッジ診断の `startBadgeQuestion` を追加。`classifyAndExtract` を分類だけにし、`generateCharacterReply` の採点と `badge` を追記。`answerAppQuestion` のアプリガイドを現在の画面・バッジ診断に合わせた）
+**最終更新日**: 2026-12-06（運営からのお知らせの通知 `announcementPush`（Firestore トリガー）を追加）。2026-11-30（成長5段階: `generateCharacterReply` に `appVersion` を追加し、送らない古い版には返答でアップデートを1日1回案内する。性格の計算は成長段階が上がったとき。`diagnoseCompatibility` は両者が幼少期（`growthLevel` 2）以上かを確かめる）。2026-11-27（「サブスクリプション管理」の経路を現在の Flutter の実装に合わせた）。2026-11-04（`generateCharacterReply`・`generateDiary`・`generateSixPersonMeeting` のプレミアム判定をサーバーの `isPremiumUser`（`src/utils/subscription.js`）に一本化し、アプリから送られる `isPremium` を使わないようにした。Google Play の通知（RTDN）を受ける `googlePlayNotification`（Pub/Sub）を追加。Google Play API を `subscriptionsv2` に変更。`checkSubscriptionStatus` は Google Play の分を Google に問い合わせて自動更新を反映する。Google Play API の認証を `darias-play` へのなりすましに変更（`src/utils/googlePlay.js`）。2026-10-26: `checkSubscriptionStatus` はユーザー文書がない場合にサブスクリプション側だけ更新する。2026-10-10: 性格タイプ統計 `PersonalityStatsMetadata` の集計は運営ダッシュボードの collector が行う。2026-10-08: パスワード再設定メールを送る `sendPasswordResetMail` を追加。2026-10-07: バッジ診断の `startBadgeQuestion` を追加。`classifyAndExtract` を分類だけにし、`generateCharacterReply` の採点と `badge` を追記。`answerAppQuestion` のアプリガイドを現在の画面・バッジ診断に合わせた）
 **ランタイム**: Node.js 22
-**関数数**: 29
+**関数数**: 30
 
 ---
 
@@ -694,7 +694,7 @@ Cloud Scheduler による定期実行バッチ。
 
 ---
 
-### Firestore Triggers - 3 関数
+### Firestore Triggers - 4 関数
 
 Firestore ドキュメントの作成・更新時に自動実行。
 
@@ -737,6 +737,16 @@ Firestore ドキュメントの作成・更新時に自動実行。
   先行の `sendRegistrationEmail` / `sendContactEmail` は `us-central1` に置かれているため、
   デプロイ時にクロスリージョンの警告が出るが動作に影響はない）
 - **secrets**: `GMAIL_USER`, `GMAIL_APP_PASSWORD`（オブジェクト参照）
+
+#### 17. `announcementPush`
+- **ソース**: `src/functions/announcementPush.js`
+- **API バージョン**: v2 (`firebase-functions/v2/firestore` の `onDocumentWritten`)
+- **トリガーパス**: `announcements/{announcementId}`
+- **概要**: 運営ダッシュボードで「通知も送る」付きで公開されたお知らせを、トピック `announcements` にプッシュ通知する（[お知らせ機能仕様書](お知らせ機能仕様書.md)）
+- **送る条件**: `visible == true` かつ `sendPush == true` かつ `pushSentAt` が無い
+- **二重送信防止**: トランザクションで先に `pushSentAt` を書いてから送る（書き戻しでトリガーが再発火しても `pushSentAt` があるので即 return）。送信に失敗したら `pushError` を残し、送り直さない
+- **リソース**: 未指定（v2 デフォルト）
+- **リージョン**: `asia-northeast1`（Firestore と同じ）
 
 > iOS / Android / Apple のサーバー通知はいずれも `users/{userId}/subscription/current` を
 > 書き換えるため、このトリガー1本で全経路の課金・解約を拾える。
@@ -807,6 +817,7 @@ FCMメッセージの `data.type` で遷移先を決める（実装: 2026-09-24�
 | `diary` | `scheduledDiaryGeneration`（毎日23:50） | 履歴画面の**日記タブ**（`UnifiedHistoryScreen(initialTab: 2)`）|
 | `weekly` | `generatePersonalityNarrative`（日曜9:00） | **ホーム画面** |
 | `friend_request` | `sendFriendRequest` | 遷移なし（ホームのまま）|
+| `announcement` | `announcementPush`（運営がお知らせを通知付きで公開したとき） | **お知らせの一覧**（`AnnouncementListScreen`）|
 
 ### クライアント側の仕組み
 
@@ -824,7 +835,8 @@ FCMメッセージの `data.type` で遷移先を決める（実装: 2026-09-24�
 2. ポストフレームでも1回読む（通知から起動した場合用）
 3. 値を読んだら**すぐ null に戻して消費する**（同じ通知で二度遷移しないため）
 4. どの `type` でもまず `selectedTabProvider` をホームタブに戻す
-5. `diary` のときだけ、`characterId` を待ってから履歴画面をホームタブの Navigator に push する
+5. `announcement` のときはお知らせの一覧を push する
+6. `diary` のときだけ、`characterId` を待ってから履歴画面をホームタブの Navigator に push する
 
 > 履歴画面は GoRouter のルートを持たず、ホームタブ専用の Navigator に push される（タブバーを残すため）。`_tabNavigatorKeys` は `MainShellScreen` の private フィールドで外部から触れないため、**ホーム画面自身に遷移させるのが唯一の経路**になっている。
 
@@ -870,7 +882,8 @@ shared/functions/
     ├── functions/                    # スケジュール系・複合関数
     │   ├── scheduledTasks.js         # 祝日登録 + 日記自動生成
     │   ├── generateSixPersonMeeting.js # 6人会議
-    │   └── sendRegistrationEmail.js  # 登録メール
+    │   ├── sendRegistrationEmail.js  # 登録メール
+    │   └── announcementPush.js       # 運営からのお知らせのプッシュ通知
     ├── personality/
     │   ├── axisCalculator.js         # 5軸スコアから元素・タイプ・BIG5を決めて保存（diagnoseFromAxisScores）・詳細生成トリガー
     │   ├── badgeQuestions.js         # バッジと質問（100問）の定義

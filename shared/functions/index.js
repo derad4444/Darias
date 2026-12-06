@@ -38,6 +38,11 @@ Object.defineProperty(exports, "scheduledDiaryGeneration", {
   enumerable: true,
 });
 
+Object.defineProperty(exports, "announcementPush", {
+  get: () => require("./src/functions/announcementPush").announcementPush,
+  enumerable: true,
+});
+
 Object.defineProperty(exports, "sendRegistrationEmail", {
   get: () => require("./src/functions/sendRegistrationEmail").sendRegistrationEmail,
   enumerable: true,

@@ -23,12 +23,14 @@ class NotificationService {
 
   static const int _diaryNotificationId = 9999;
   static const String _diaryChannelId = 'diary_channel';
+  // 運営からのお知らせ（サーバーの announcementPush.js が同じIDを指定して送る）
+  static const String _announcementChannelId = 'announcement_channel';
 
   /// タップされた通知の種類（`type`）。遷移先を決めるために保持する。
   ///
   /// 通知タップは画面が用意される前（アプリ終了状態からの起動）にも起きるため、
   /// ここに置いておき、ホーム画面が拾って遷移したら null に戻す。
-  /// 値は Cloud Functions が送る `data.type`（`diary` / `weekly`）。
+  /// 値は Cloud Functions が送る `data.type`（`diary` / `weekly` / `announcement`）。
   static final ValueNotifier<String?> tappedNotificationType =
       ValueNotifier<String?>(null);
 
@@ -95,6 +97,15 @@ class NotificationService {
           _diaryChannelId,
           '日記通知',
           description: 'キャラクターの日記通知',
+          importance: Importance.defaultImportance,
+        ));
+    await _localPlugin!
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>()
+        ?.createNotificationChannel(const AndroidNotificationChannel(
+          _announcementChannelId,
+          '運営からのお知らせ',
+          description: 'アップデートや不具合のお知らせ',
           importance: Importance.defaultImportance,
         ));
 
@@ -270,16 +281,23 @@ class NotificationService {
     // iOSはsetForegroundNotificationPresentationOptionsで表示済み
     if (defaultTargetPlatform == TargetPlatform.iOS) return;
 
+    final isAnnouncement = message.data['type'] == 'announcement';
     await _localPlugin!.show(
       message.hashCode,
       notification.title,
       notification.body,
-      const NotificationDetails(
-        android: AndroidNotificationDetails(
-          _diaryChannelId,
-          '日記通知',
-          importance: Importance.defaultImportance,
-        ),
+      NotificationDetails(
+        android: isAnnouncement
+            ? const AndroidNotificationDetails(
+                _announcementChannelId,
+                '運営からのお知らせ',
+                importance: Importance.defaultImportance,
+              )
+            : const AndroidNotificationDetails(
+                _diaryChannelId,
+                '日記通知',
+                importance: Importance.defaultImportance,
+              ),
       ),
       // タップ時に遷移先を判定するため type を持たせる
       payload: message.data['type'] as String?,

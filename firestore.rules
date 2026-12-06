@@ -99,6 +99,33 @@ service cloud.firestore {
     // 運営ダッシュボードの集計（人数・回数のみ。個人を特定する情報は入れない）
     // 読めるのは運営者のアカウント（kaosud@gmail.com の UID）だけ。書き込みは reels-bot の collector（Admin SDK）だけ。
     // メールで判定しないのは、このアカウントがメール・パスワード登録のため email_verified が false のままだから
+    // 運営からのお知らせ。アプリは公開中（visible == true）のものだけ読める（一覧は where('visible','==',true) が必須）。
+    // 書けるのは運営者（運営ダッシュボード）だけ。通知を送った印（pushSentAt・pushError）はサーバーだけが書く
+    match /announcements/{announcementId} {
+      allow read: if request.auth != null
+                  && (resource.data.visible == true
+                      || request.auth.uid == 'l5M6D7XvjwSvC15HJYHFdKZo0bz1');
+      allow create, update: if request.auth != null
+                  && request.auth.uid == 'l5M6D7XvjwSvC15HJYHFdKZo0bz1'
+                  && request.resource.data.keys().hasOnly(
+                       ['kind', 'title', 'body', 'visible', 'sendPush', 'createdAt', 'updatedAt', 'pushSentAt', 'pushError'])
+                  && request.resource.data.kind in ['info', 'update', 'issue']
+                  && request.resource.data.title is string
+                  && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 60
+                  && request.resource.data.body is string
+                  && request.resource.data.body.size() <= 2000
+                  && request.resource.data.visible is bool
+                  && request.resource.data.sendPush is bool
+                  && request.resource.data.createdAt is timestamp
+                  && (resource == null
+                      || (request.resource.data.get('pushSentAt', null) == resource.data.get('pushSentAt', null)
+                          && request.resource.data.get('pushError', null) == resource.data.get('pushError', null)))
+                  && (resource != null
+                      || (!('pushSentAt' in request.resource.data) && !('pushError' in request.resource.data)));
+      allow delete: if request.auth != null
+                    && request.auth.uid == 'l5M6D7XvjwSvC15HJYHFdKZo0bz1';
+    }
+
     match /admin_metrics/{rest=**} {
       allow read: if request.auth != null
                   && request.auth.uid == 'l5M6D7XvjwSvC15HJYHFdKZo0bz1';

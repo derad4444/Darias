@@ -66,6 +66,21 @@ class NotificationSettingsScreen extends ConsumerWidget {
                 },
               ),
 
+              const SizedBox(height: 12),
+
+              // 運営からのお知らせ（アップデート・不具合など。ホーム右上のベルにも出る）
+              _NotificationToggle(
+                icon: Icons.campaign_outlined,
+                title: '運営からのお知らせ',
+                subtitle: 'アップデートや不具合などの大事なお知らせ',
+                value: settings.announcementNotifications,
+                accentColor: accentColor,
+                textColor: textColor,
+                onChanged: (value) {
+                  ref.read(notificationSettingsProvider.notifier).setAnnouncementNotifications(value);
+                },
+              ),
+
               const SizedBox(height: 24),
 
               // 通知についての説明
