@@ -23,6 +23,24 @@ String nextGrowthLabel(int level) {
   }
 }
 
+/// 次の段階で見られるようになるもの（キャラクター詳細のバッジのカードに出す。大人なら null）
+///
+/// 段階ごとの中身は性格解析仕様書の「成長段階」の表と揃える
+String? nextUnlockLabel(int level) {
+  switch (level) {
+    case 0:
+      return '性格タイプ（仮）と得意・苦手の一部';
+    case 1:
+      return '残りの項目と夢・相性診断・自分会議';
+    case 2:
+      return '人格解析';
+    case 3:
+      return '大人の姿';
+    default:
+      return null;
+  }
+}
+
 /// ホームとキャラクター詳細に置く、バッジの集まり具合のカード
 ///
 /// 今集めている弾の5つのバッジと、それぞれ2問のうち何問答えたかを出す。
@@ -167,6 +185,23 @@ class BadgeProgressCard extends ConsumerWidget {
                   Icon(Icons.chevron_right, size: 20, color: textColor.withValues(alpha: 0.6)),
                 ],
               ),
+              // 次の段階で見られるもの（段階的に解放されることを伝える）
+              if (nextUnlockLabel(level) case final unlock?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    children: [
+                      Icon(Icons.lock_open_rounded, size: 15, color: accentColor),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '次に見られる: $unlock',
+                          style: TextStyle(fontSize: 12.5, color: textColor.withValues(alpha: 0.85)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               const SizedBox(height: 8),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
