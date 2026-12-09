@@ -407,8 +407,8 @@ class _CharacterDetailBody extends ConsumerWidget {
 
               const SizedBox(height: 16),
 
-              // Big5解析セクション（幼少期から表示。仮の元素の段階では下の鍵のカードにまとめる）
-              if (growthLevel >= kUnlockLevel && detail.element != null)
+              // 人格解析（少年期から表示。幼少期は鍵のカード。仮の元素の段階は下の鍵のカードにまとめる）
+              if (growthLevel >= kAnalysisUnlockLevel && detail.element != null)
                 big5AnalysisAsync.when(
                   data: (analysisData) => _Big5AnalysisSection(
                     textColor: textColor,
@@ -426,6 +426,15 @@ class _CharacterDetailBody extends ConsumerWidget {
                     accentColor: accentColor,
                     analysisData: null,
                   ),
+                )
+              else if (growthLevel >= kUnlockLevel && detail.element != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: _LockedTraitsCard(
+                    textColor: textColor,
+                    message: '✨ 人格解析は\n少年期になると見られるよ',
+                    remaining: badges.questionsToReach(kAnalysisUnlockLevel),
+                  ),
                 ),
 
               // 得意・好き／苦手・注意のタブ（値がある項目だけ表示）
@@ -435,7 +444,7 @@ class _CharacterDetailBody extends ConsumerWidget {
                   detail: detail,
                   textColor: textColor,
                   accentColor: accentColor,
-                  // 仮の元素の段階は軽く見せる（上から3つだけ。残り・夢・詳しい解析は幼少期から）
+                  // 仮の元素の段階は軽く見せる（上から5行だけ。残りの項目・夢は幼少期から）
                   previewOnly: growthLevel == kProvisionalLevel,
                   remainingToUnlock: badges.questionsToReach(kUnlockLevel),
                 ),
@@ -537,7 +546,11 @@ class _TraitTabsSectionState extends State<_TraitTabsSection> {
 
     // 仮の元素の段階で属性がまだ届いていない（作っている途中）ときも、夢は出さず鍵のカードだけにする
     if (widget.previewOnly && detail.traitValues.isEmpty) {
-      return _LockedTraitsCard(textColor: widget.textColor, remaining: widget.remainingToUnlock);
+      return _LockedTraitsCard(
+        textColor: widget.textColor,
+        message: _kPreviewLockMessage,
+        remaining: widget.remainingToUnlock,
+      );
     }
 
     // 性格が確定する前は属性が無い。夢の行だけ従来どおり出す（夢も無ければ行ごと隠れる）
@@ -572,6 +585,7 @@ class _TraitTabsSectionState extends State<_TraitTabsSection> {
         if (widget.previewOnly)
           _LockedTraitsCard(
             textColor: widget.textColor,
+            message: _kPreviewLockMessage,
             remaining: widget.remainingToUnlock,
           ),
       ],
@@ -639,14 +653,18 @@ class _TraitTabsSectionState extends State<_TraitTabsSection> {
 }
 
 /// 仮の元素の段階で見せる、得意・好き／苦手・注意の行の数（画面の並びの上から）
-const int kPreviewTraitRows = 3;
+const int kPreviewTraitRows = 5;
 
-/// 仮の元素の段階で、残りの項目・夢・詳しい解析の代わりに出す鍵のカード
+/// 仮の元素の段階の鍵のカードの文
+const String _kPreviewLockMessage = 'ほかの項目と夢は\n幼少期になると見られるよ';
+
+/// まだ見られない項目の代わりに出す鍵のカード（仮の元素の段階の残りの項目・夢と、幼少期の人格解析）
 class _LockedTraitsCard extends StatelessWidget {
   final Color textColor;
+  final String message;
   final int remaining;
 
-  const _LockedTraitsCard({required this.textColor, required this.remaining});
+  const _LockedTraitsCard({required this.textColor, required this.message, required this.remaining});
 
   @override
   Widget build(BuildContext context) {
@@ -664,7 +682,7 @@ class _LockedTraitsCard extends StatelessWidget {
           Icon(Icons.lock_outline, color: textColor.withValues(alpha: 0.8), size: 22),
           const SizedBox(height: 6),
           Text(
-            'ほかの項目・夢・性格の詳しい解析は\n幼少期になると見られるよ',
+            message,
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13, height: 1.5, color: textColor),
           ),

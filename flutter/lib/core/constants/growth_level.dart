@@ -20,8 +20,11 @@ const int kMaxGrowthLevel = 4;
 /// 仮の元素がつく段階
 const int kProvisionalLevel = 1;
 
-/// 元素が「仮」でなくなり、相性診断・自分会議・性格の全項目が見られるようになる段階（幼少期）
+/// 元素が「仮」でなくなり、相性診断・自分会議・得意・好き／苦手・注意の全項目と夢が見られるようになる段階（幼少期）
 const int kUnlockLevel = 2;
+
+/// キャラクター詳細の「✨ 人格解析」が見られるようになる段階（少年期）
+const int kAnalysisUnlockLevel = 3;
 
 /// 1段階上がるのに必要な問題数（5軸に1問ずつ）
 const int kQuestionsPerLevel = 5;

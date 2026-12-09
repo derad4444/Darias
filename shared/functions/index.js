@@ -28,11 +28,6 @@ Object.defineProperty(exports, "generateVoice", {
   enumerable: true,
 });
 
-Object.defineProperty(exports, "generateBig5Analysis", {
-  get: () => require("./const/generateBig5Analysis").generateBig5AnalysisCallable,
-  enumerable: true,
-});
-
 Object.defineProperty(exports, "scheduledDiaryGeneration", {
   get: () => require("./src/functions/scheduledTasks").scheduledDiaryGeneration,
   enumerable: true,

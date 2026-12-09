@@ -2,7 +2,7 @@
 
 > このドキュメントはFirestoreデータベースの完全なコレクション構造とフィールド定義を示しています。
 
-**最終更新日**: 2026-12-09（`announcements.popup`（開いたときに表示）と `users/{userId}/announcementState/current`（お知らせの既読・ポップアップを見たところ。ユーザーごと）を追加）。2026-12-06（運営からのお知らせ `announcements` を追加。読めるのは公開中のものだけ、書けるのは運営者だけ）。2026-11-30（成長5段階: `users.growthLevel`・`users.updateNoticeAt`・`personalityMeta/current.pendingCompatibilityUnlock`・`personalityHistory.growthLevel`・`system/app_version` を追加。`growthStage` は古い版のアプリのために書き続ける。rules で本人は `growthLevel`・`growthStage` を0にしか書けないようにした）。2026-11-04（`subscription/**` と `users.subscriptionStatus` を本人が書けないようにした。`subscription/current` に `google_play_state` を追加し、`purchase_token`・`transaction_id`・`original_transaction_id` にコレクショングループの索引を追加。2026-10-27: `contacts` にAIの内容の報告を追加。2026-10-10: 運営ダッシュボードの `admin_metrics` を追加。2026-10-07: 性格の判定をバッジ診断に合わせ、`personalityBadges/current` を追加。`growthStage`・軸スコア・性格履歴・`personalityMeta` の記述と rules を更新）
+**最終更新日**: 2026-12-10（`Big5Analysis` は `analysis_100` だけにした（`analysis_20`・`analysis_50` は作らず、既存の文書からも消した））。2026-12-09（`announcements.popup`（開いたときに表示）と `users/{userId}/announcementState/current`（お知らせの既読・ポップアップを見たところ。ユーザーごと）を追加）。2026-12-06（運営からのお知らせ `announcements` を追加。読めるのは公開中のものだけ、書けるのは運営者だけ）。2026-11-30（成長5段階: `users.growthLevel`・`users.updateNoticeAt`・`personalityMeta/current.pendingCompatibilityUnlock`・`personalityHistory.growthLevel`・`system/app_version` を追加。`growthStage` は古い版のアプリのために書き続ける。rules で本人は `growthLevel`・`growthStage` を0にしか書けないようにした）。2026-11-04（`subscription/**` と `users.subscriptionStatus` を本人が書けないようにした。`subscription/current` に `google_play_state` を追加し、`purchase_token`・`transaction_id`・`original_transaction_id` にコレクショングループの索引を追加。2026-10-27: `contacts` にAIの内容の報告を追加。2026-10-10: 運営ダッシュボードの `admin_metrics` を追加。2026-10-07: 性格の判定をバッジ診断に合わせ、`personalityBadges/current` を追加。`growthStage`・軸スコア・性格履歴・`personalityMeta` の記述と rules を更新）
 **トップレベルコレクション**: 13
 
 ---
@@ -629,21 +629,11 @@ Android（`validateGooglePlayReceipt`）のみ書き込むフィールド:
   - **extraversion**: `number` (1-5) - 外向性
   - **agreeableness**: `number` (1-5) - 協調性
   - **neuroticism**: `number` (1-5) - 神経症傾向
-- **analysis_20**: `map` - 20問完了時の基本分析
+- **analysis_100**: `map` - 性格解析（アプリのキャラクター詳細の「✨ 人格解析」。名前は昔の100問診断の名残）
   - **career**: `map` - キャリア分析
-    - **personality_type**: `string` - 性格タイプ名
+    - **personality_type**: `string` - 性格タイプ名（15文字以内）
     - **key_points**: `array<string>` - 要点（3項目）
-    - **detailed_text**: `string` - 詳細テキスト
-  - **romance**: `map` - 恋愛分析
-  - **stress**: `map` - ストレス分析
-- **analysis_50**: `map` - 50問完了時の詳細分析
-  - **career**: `map` - キャリア分析
-  - **romance**: `map` - 恋愛分析
-  - **stress**: `map` - ストレス分析
-  - **learning**: `map` - 学習分析
-  - **decision**: `map` - 意思決定分析
-- **analysis_100**: `map` - 100問完了時の総合分析
-  - **career**: `map` - キャリア分析
+    - **detailed_text**: `string` - 詳細テキスト（400〜500文字）
   - **romance**: `map` - 恋愛分析
   - **stress**: `map` - ストレス分析
   - **learning**: `map` - 学習分析
@@ -938,8 +928,6 @@ PersonalityStatsMetadata/summary
 
 Big5Analysis/{personalityKey}
 ├── big5_scores {}
-├── analysis_20 {}
-├── analysis_50 {}
 └── analysis_100 {}
 ```
 

@@ -81,33 +81,6 @@ enum Big5Trait {
   const Big5Trait(this.value, this.displayName, this.shortCode);
 }
 
-/// BIG5解析レベル
-enum Big5AnalysisLevel {
-  basic(20, '基本プログラム解析'),
-  detailed(50, '学習進化解析'),
-  complete(100, '人格解析');
-
-  final int questionCount;
-  final String displayName;
-
-  const Big5AnalysisLevel(this.questionCount, this.displayName);
-}
-
-/// BIG5解析カテゴリー
-enum Big5AnalysisCategory {
-  career('career', '仕事・キャリアスタイル', '💼'),
-  romance('romance', '恋愛・人間関係の特徴', '💕'),
-  stress('stress', 'ストレス対処・感情管理', '🧘‍♀️'),
-  learning('learning', '学習・成長アプローチ', '📚'),
-  decision('decision', '意思決定・問題解決スタイル', '🎯');
-
-  final String value;
-  final String displayName;
-  final String icon;
-
-  const Big5AnalysisCategory(this.value, this.displayName, this.icon);
-}
-
 /// キャラクターモデル
 class CharacterModel {
   final String id;

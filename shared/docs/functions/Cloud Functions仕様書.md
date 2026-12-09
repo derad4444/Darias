@@ -2,9 +2,9 @@
 
 > DARIAS バックエンドの Cloud Functions 一覧と構成
 
-**最終更新日**: 2026-12-06（運営からのお知らせの通知 `announcementPush`（Firestore トリガー）を追加）。2026-11-30（成長5段階: `generateCharacterReply` に `appVersion` を追加し、送らない古い版には返答でアップデートを1日1回案内する。性格の計算は成長段階が上がったとき。`diagnoseCompatibility` は両者が幼少期（`growthLevel` 2）以上かを確かめる）。2026-11-27（「サブスクリプション管理」の経路を現在の Flutter の実装に合わせた）。2026-11-04（`generateCharacterReply`・`generateDiary`・`generateSixPersonMeeting` のプレミアム判定をサーバーの `isPremiumUser`（`src/utils/subscription.js`）に一本化し、アプリから送られる `isPremium` を使わないようにした。Google Play の通知（RTDN）を受ける `googlePlayNotification`（Pub/Sub）を追加。Google Play API を `subscriptionsv2` に変更。`checkSubscriptionStatus` は Google Play の分を Google に問い合わせて自動更新を反映する。Google Play API の認証を `darias-play` へのなりすましに変更（`src/utils/googlePlay.js`）。2026-10-26: `checkSubscriptionStatus` はユーザー文書がない場合にサブスクリプション側だけ更新する。2026-10-10: 性格タイプ統計 `PersonalityStatsMetadata` の集計は運営ダッシュボードの collector が行う。2026-10-08: パスワード再設定メールを送る `sendPasswordResetMail` を追加。2026-10-07: バッジ診断の `startBadgeQuestion` を追加。`classifyAndExtract` を分類だけにし、`generateCharacterReply` の採点と `badge` を追記。`answerAppQuestion` のアプリガイドを現在の画面・バッジ診断に合わせた）
+**最終更新日**: 2026-12-10（使っていなかった公開の `generateBig5Analysis` を削除し、性格解析は `analysis_100` だけを作る（AI1回）。性別の比較を `src/utils/gender.js` に一本化（保存されている「男性」「女性」を英語と比べていて、男性の性格解析が女性として書かれていた・チャットと日記で全員が中性扱いだった））。2026-12-06（運営からのお知らせの通知 `announcementPush`（Firestore トリガー）を追加）。2026-11-30（成長5段階: `generateCharacterReply` に `appVersion` を追加し、送らない古い版には返答でアップデートを1日1回案内する。性格の計算は成長段階が上がったとき。`diagnoseCompatibility` は両者が幼少期（`growthLevel` 2）以上かを確かめる）。2026-11-27（「サブスクリプション管理」の経路を現在の Flutter の実装に合わせた）。2026-11-04（`generateCharacterReply`・`generateDiary`・`generateSixPersonMeeting` のプレミアム判定をサーバーの `isPremiumUser`（`src/utils/subscription.js`）に一本化し、アプリから送られる `isPremium` を使わないようにした。Google Play の通知（RTDN）を受ける `googlePlayNotification`（Pub/Sub）を追加。Google Play API を `subscriptionsv2` に変更。`checkSubscriptionStatus` は Google Play の分を Google に問い合わせて自動更新を反映する。Google Play API の認証を `darias-play` へのなりすましに変更（`src/utils/googlePlay.js`）。2026-10-26: `checkSubscriptionStatus` はユーザー文書がない場合にサブスクリプション側だけ更新する。2026-10-10: 性格タイプ統計 `PersonalityStatsMetadata` の集計は運営ダッシュボードの collector が行う。2026-10-08: パスワード再設定メールを送る `sendPasswordResetMail` を追加。2026-10-07: バッジ診断の `startBadgeQuestion` を追加。`classifyAndExtract` を分類だけにし、`generateCharacterReply` の採点と `badge` を追記。`answerAppQuestion` のアプリガイドを現在の画面・バッジ診断に合わせた）
 **ランタイム**: Node.js 22
-**関数数**: 30
+**関数数**: 29
 
 ---
 
@@ -273,21 +273,15 @@
 - **secrets**: なし
 - **その他**: `minInstances: 0`
 
-#### 5. `generateBig5Analysis` (エクスポート名: `generateBig5AnalysisCallable`)
+#### 5. 性格解析の生成（`generateBig5Analysis`。関数としては公開しない）
 - **ソース**: `const/generateBig5Analysis.js`
-- **API バージョン**: v2 (`firebase-functions/v2/https`)
-- **概要**: BIG5スコアから解析データ（適職・恋愛・ストレス・学習・意思決定のテキスト）を生成・キャッシュ。`generateCharacterDetails` の末尾から呼ばれる（＝初回のキャラクター詳細生成時と、性格タイプが変化して再生成されたとき）
-- **リソース**: memory `1GiB` / timeout `300秒`
-- **リージョン**: `asia-northeast1`
-- **secrets**: `OPENAI_API_KEY`
-- **モデル**: `gpt-4o-2024-11-20`（無料・有料ユーザー共通。2026-04-04 変更）
-- **temperature**: `1.0`（`response_format: json_object` で JSON 崩れを防止。2026-04-04 変更）
-- **キャッシュ**: `personalityKey`（例: `O3_C4_E2_A5_N1_female`）で `Big5Analysis` コレクションにキャッシュ。最大 9,375 通り（5^5 × 性別3: male / female / neutral）。各スコアは `Math.round()` で整数化してからキーを生成するため、同じ性格タイプのユーザー間でキャッシュが共有される。キャラクター属性（口癖・夢など）も同じ考え方で `CharacterDetailsTemplate/{personalityKey}` に共有される
-- **生成レベル**: 3 レベルを並列生成（20問・50問・100問）
-  - 20問: career / romance / stress（3カテゴリ、200-300文字）
-  - 50問: 上記 + learning / decision（5カテゴリ、300-400文字）
-  - 100問: 同上（400-500文字）
-- **Big5プロンプト形式**: 数値＋自然言語説明の詳細形式（2026-04-04 変更）
+- **概要**: BIG5スコアと性別から性格解析（適職・恋愛・ストレス・学習・意思決定のテキスト）を作り、`Big5Analysis/{personalityKey}.analysis_100` に保存する。アプリから直接は呼べず、`generateCharacterDetails` の末尾から呼ばれる（＝初回のキャラクター詳細生成時と、性格タイプ・性格キーが変化して再生成されたとき）。アプリは Firestore を読むだけ（キャラクター詳細の「✨ 人格解析」。少年期から表示）
+- **モデル**: `gpt-4o-2024-11-20`（無料・有料ユーザー共通）。1件につき1回
+- **temperature**: `1.0`（`response_format: json_object` で JSON 崩れを防止）
+- **中身**: 5カテゴリ（career / romance / stress / learning / decision）。各カテゴリにタイプ名（15文字以内）・説明（400〜500文字）・要点3つ
+- **性別**: プロンプトには「男性」「女性」で渡す。保存されている性別は「男性」「女性」と「male」「female」が混ざっているため、`src/utils/gender.js` の `genderLabel` で読む
+- **キャッシュ**: `personalityKey`（例: `O3_C4_E2_A5_N1_女性`）で `Big5Analysis` コレクションにキャッシュ。同じキーがあればAIを呼ばない。各スコアは `Math.round()` で整数化してからキーを生成するため、同じ性格タイプのユーザー間で共有される。キャラクター属性（口癖・夢など）も同じ考え方で `CharacterDetailsTemplate/{personalityKey}` に共有される
+- **Big5プロンプト形式**: 数値＋自然言語説明の詳細形式
   ```
   - 開放性(Openness): 3/5（新しさと安定のバランスを取る）
   - 誠実性(Conscientiousness): 4/5（計画的でルーティンや目標達成を大切にする）
@@ -936,7 +930,7 @@ shared/functions/
 
 | 変数名 | 用途 | 使用関数 |
 |--------|------|---------|
-| `OPENAI_API_KEY` | OpenAI API 認証 | generateCharacterReply, classifyAndExtract, answerAppQuestion, generateBig5Analysis, generateOrReuseMeeting, scheduledDiaryGeneration, diagnoseCompatibility, extractFromImage, askAboutFriend |
+| `OPENAI_API_KEY` | OpenAI API 認証 | generateCharacterReply, classifyAndExtract, answerAppQuestion, generateCharacterDetails（性格解析も）, generateOrReuseMeeting, scheduledDiaryGeneration, diagnoseCompatibility, extractFromImage, askAboutFriend |
 | `GMAIL_USER` | Gmail 送信元アドレス | sendRegistrationEmail, sendContactEmail, notifySubscriptionChange |
 | `GMAIL_APP_PASSWORD` | Gmail アプリパスワード | sendRegistrationEmail, sendContactEmail, notifySubscriptionChange |
 

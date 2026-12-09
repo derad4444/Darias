@@ -10,6 +10,7 @@ const {getMemory, formatMemoriesForPrompt} = require("../src/utils/memoryStore")
 const {handleAnswer} = require("../src/personality/badgeStore");
 const {isPremiumUser} = require("../src/utils/subscription");
 const {withUpdateNotice} = require("../src/utils/updateNotice");
+const {isFemale} = require("../src/utils/gender");
 
 // 感情判定関数
 async function detectEmotion(openai, messageText) {
@@ -98,17 +99,17 @@ function buildCharacterPrompt(big5, gender, dreamText, userMessage, meetingConte
 
   if (androidScore >= 9) {
     type = "AI";
-    style = gender === "female" ?
+    style = isFemale(gender) ?
         "logical,friendly,sys terms" : "logical,systematic,clear steps";
-    question = gender === "female" ? "info gather Q+" : "param check Q+";
+    question = isFemale(gender) ? "info gather Q+" : "param check Q+";
   } else if (androidScore <= 6) {
     type = "Human";
-    style = gender === "female" ?
+    style = isFemale(gender) ?
         "empathy,support,feelings" : "solve,advise,encourage";
     question = "feelings Q+";
   } else {
     type = "Learning";
-    style = gender === "female" ?
+    style = isFemale(gender) ?
         "logic+emotion,sys+feel mix" : "efficient+warm,logic+care";
     question = "info+emotion Q+";
   }
@@ -138,7 +139,7 @@ function isMeaninglessInput(message) {
 
 // フォールバック返答をランダムに取得
 function getRandomFallbackReply(gender) {
-  const fallbackReplies = gender === "female" ? [
+  const fallbackReplies = isFemale(gender) ? [
     "ん？どうしたの？",
     "何か言いたいことある？",
     "うーん、よく聞こえなかったかも",
@@ -332,7 +333,7 @@ exports.generateCharacterReply = onCall(
         const reply = content ? content.trim() : '';
         if (!reply) {
           console.warn(`⚠️ Empty reply from OpenAI: finish_reason=${finishReason} refusal=${refusal} content=${JSON.stringify(content)}`);
-          const fallback = charData.gender === "female" ? "ごめん、うまく言葉が出てこなかったみたい。もう一度話しかけてみて？" : "ごめん、うまく言葉が出てこなかった。もう一度話しかけてみて？";
+          const fallback = isFemale(charData.gender) ? "ごめん、うまく言葉が出てこなかったみたい。もう一度話しかけてみて？" : "ごめん、うまく言葉が出てこなかった。もう一度話しかけてみて？";
           const badgeResult = badge ? await badge.commit(fallback) : null;
           return {reply: fallback, voiceUrl: "", badge: badgeResult};
         }

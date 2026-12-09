@@ -1,6 +1,8 @@
 // Optimized prompt templates for cost reduction
 // Token count reduced by 60-80% while maintaining functionality
 
+const {normalizeGender, genderLabel} = require("../utils/gender");
+
 // Big5各スコア（1-5）の詳細説明
 const TRAIT_DESCRIPTIONS = {
   openness: {
@@ -159,9 +161,8 @@ function buildPersonalityTraits(big5) {
  * @return {string} - M/F/N
  */
 function getGenderCode(gender) {
-  if (gender === "male") return "M";
-  if (gender === "female") return "F";
-  return "N";
+  const g = normalizeGender(gender);
+  return g === "male" ? "M" : g === "female" ? "F" : "N";
 }
 
 /**
@@ -251,7 +252,7 @@ const OPTIMIZED_PROMPTS = {
    */
   characterReply: (type, gender, big5, dreamText, userMessage, style, question, meetingContext, traitsOverride = null, phase = 1, openerContext = null, memoryContext = null, traitContext = null, badgeContext = null, askedLastTime = false) => {
     const traits = traitsOverride || buildPersonalityTraits(big5);
-    const genderText = gender === "female" ? "女性" : gender === "male" ? "男性" : "中性";
+    const genderText = genderLabel(gender);
     const dream = dreamText ? `夢: ${dreamText.replace(/なお、このキャラクターの夢は「|」です。/g, "")}` : "";
     const meeting = meetingContext
       ? `【過去の自分会議】${meetingContext}\n（会話に関連する場合はこの文脈を踏まえてください）`
@@ -328,7 +329,7 @@ ${instruction}${questionRule}`;
     const activitiesText = parts.length > 0 ? parts.join("\n") : "特になし";
 
     const traits = buildPersonalityTraits(big5);
-    const genderText = gender === "female" ? "女性" : gender === "male" ? "男性" : "中性";
+    const genderText = genderLabel(gender);
 
     const toneGuide = characterType === "AI"
       ? "論理的で落ち着いた言い回しを使いつつ、時折感情がにじむクールなトーン。「処理完了」「セッション」のような機械的な語彙を無理に混ぜず、日記として読める自然な日本語で書く。"
