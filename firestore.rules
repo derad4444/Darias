@@ -108,7 +108,7 @@ service cloud.firestore {
       allow create, update: if request.auth != null
                   && request.auth.uid == 'l5M6D7XvjwSvC15HJYHFdKZo0bz1'
                   && request.resource.data.keys().hasOnly(
-                       ['kind', 'title', 'body', 'visible', 'sendPush', 'createdAt', 'updatedAt', 'pushSentAt', 'pushError',
+                       ['kind', 'title', 'body', 'visible', 'sendPush', 'popup', 'createdAt', 'updatedAt', 'pushSentAt', 'pushError',
                         'thumbnail', 'images'])
                   && request.resource.data.kind in ['info', 'update', 'issue']
                   && request.resource.data.title is string
@@ -117,6 +117,8 @@ service cloud.firestore {
                   && request.resource.data.body.size() <= 2000
                   && request.resource.data.visible is bool
                   && request.resource.data.sendPush is bool
+                  // popup: アプリを開いたときにポップアップで出すか（無ければ出さない）
+                  && (!('popup' in request.resource.data) || request.resource.data.popup is bool)
                   && request.resource.data.createdAt is timestamp
                   // サムネイル {url, path} と本文の画像（{url, path} の一覧・6枚まで）。画像の本体は Storage の announcements/
                   && (request.resource.data.get('thumbnail', null) == null

@@ -125,8 +125,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _handleTappedNotification();
       await _loadChatOpener();
+      await _checkAnnouncementPopup();
       await _checkAndShowDailyMission();
     });
+  }
+
+  bool _announcementPopupChecking = false;
+
+  /// まだ見ていない「開いたときに表示」のお知らせがあれば、ポップアップで1件だけ出す
+  ///
+  /// 起動したときと、アプリに戻ってきたときに確かめる。ホームの上に別の画面やダイアログが
+  /// 開いているときは出さない（次に開いたときに出す）。仕様: お知らせ機能仕様書.md
+  Future<void> _checkAnnouncementPopup() async {
+    if (_announcementPopupChecking || !mounted) return;
+    _announcementPopupChecking = true;
+    try {
+      const wait = Duration(seconds: 5);
+      final latest = await ref.read(latestAnnouncementsProvider.future).timeout(wait);
+      final state = await ref.read(announcementUserStateProvider.future).timeout(wait);
+      if (!mounted || state == null) return;
+      final a = pickAnnouncementPopup(
+        latest: latest,
+        state: state,
+        accountCreatedAt: ref.read(firebaseAuthProvider).currentUser?.metadata.creationTime,
+        now: DateTime.now(),
+      );
+      if (a == null || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
+      await showAnnouncementPopup(context, ref, a);
+    } catch (e) {
+      debugPrint('⚠️ お知らせのポップアップの確認に失敗: $e');
+    } finally {
+      _announcementPopupChecking = false;
+    }
   }
 
   /// 通知タップの遷移先へ移動する
@@ -168,6 +198,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
+    _checkAnnouncementPopup();
     final now = DateTime.now();
     final today = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     // 日付が変わっていたらオープナーを再ロード

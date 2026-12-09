@@ -13,6 +13,9 @@ class Announcement {
   final String body;
   final DateTime createdAt;
 
+  /// アプリを開いたときにポップアップで出すか（運営ダッシュボードの「アプリを開いたときに表示する」）
+  final bool popup;
+
   /// サムネイル（一覧のカードの上と、本文の上に大きく出す横長の画像）。無ければ null
   final String? thumbnailUrl;
 
@@ -25,6 +28,7 @@ class Announcement {
     required this.title,
     required this.body,
     required this.createdAt,
+    this.popup = false,
     this.thumbnailUrl,
     this.imageUrls = const [],
   });
@@ -44,6 +48,7 @@ class Announcement {
       title: d['title'] is String ? d['title'] as String : '',
       body: d['body'] is String ? d['body'] as String : '',
       createdAt: created is Timestamp ? created.toDate() : DateTime.fromMillisecondsSinceEpoch(0),
+      popup: d['popup'] == true,
       thumbnailUrl: urlOf(d['thumbnail']),
       imageUrls: images is List ? images.map(urlOf).toList() : const [],
     );

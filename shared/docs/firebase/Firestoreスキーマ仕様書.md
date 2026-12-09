@@ -2,7 +2,7 @@
 
 > このドキュメントはFirestoreデータベースの完全なコレクション構造とフィールド定義を示しています。
 
-**最終更新日**: 2026-12-06（運営からのお知らせ `announcements` を追加。読めるのは公開中のものだけ、書けるのは運営者だけ）。2026-11-30（成長5段階: `users.growthLevel`・`users.updateNoticeAt`・`personalityMeta/current.pendingCompatibilityUnlock`・`personalityHistory.growthLevel`・`system/app_version` を追加。`growthStage` は古い版のアプリのために書き続ける。rules で本人は `growthLevel`・`growthStage` を0にしか書けないようにした）。2026-11-04（`subscription/**` と `users.subscriptionStatus` を本人が書けないようにした。`subscription/current` に `google_play_state` を追加し、`purchase_token`・`transaction_id`・`original_transaction_id` にコレクショングループの索引を追加。2026-10-27: `contacts` にAIの内容の報告を追加。2026-10-10: 運営ダッシュボードの `admin_metrics` を追加。2026-10-07: 性格の判定をバッジ診断に合わせ、`personalityBadges/current` を追加。`growthStage`・軸スコア・性格履歴・`personalityMeta` の記述と rules を更新）
+**最終更新日**: 2026-12-09（`announcements.popup`（開いたときに表示）と `users/{userId}/announcementState/current`（お知らせの既読・ポップアップを見たところ。ユーザーごと）を追加）。2026-12-06（運営からのお知らせ `announcements` を追加。読めるのは公開中のものだけ、書けるのは運営者だけ）。2026-11-30（成長5段階: `users.growthLevel`・`users.updateNoticeAt`・`personalityMeta/current.pendingCompatibilityUnlock`・`personalityHistory.growthLevel`・`system/app_version` を追加。`growthStage` は古い版のアプリのために書き続ける。rules で本人は `growthLevel`・`growthStage` を0にしか書けないようにした）。2026-11-04（`subscription/**` と `users.subscriptionStatus` を本人が書けないようにした。`subscription/current` に `google_play_state` を追加し、`purchase_token`・`transaction_id`・`original_transaction_id` にコレクショングループの索引を追加。2026-10-27: `contacts` にAIの内容の報告を追加。2026-10-10: 運営ダッシュボードの `admin_metrics` を追加。2026-10-07: 性格の判定をバッジ診断に合わせ、`personalityBadges/current` を追加。`growthStage`・軸スコア・性格履歴・`personalityMeta` の記述と rules を更新）
 **トップレベルコレクション**: 13
 
 ---
@@ -540,6 +540,18 @@
 **用途**: ユーザーのアプリ設定（クロスデバイス・クロスプラットフォーム同期）
 **ドキュメントID**: 設定種別固定
 
+### `users/{userId}/announcementState`
+
+**用途**: 運営からのお知らせの、このユーザーの記録（機種変更しても残るよう端末ではなくユーザーごと）。仕様は [お知らせ機能仕様書](../functions/お知らせ機能仕様書.md)
+**ドキュメントID**: `current` 固定
+
+- **readIds**: `array<string>` - 読んだお知らせのID（古い順・最大100件）。一覧の「NEW／既読」とメールのマークの未読の数に使う
+- **popupSeenAt**: `timestamp` - ここまでに出たポップアップは見た（最後に出したお知らせの `createdAt`）。これより後に出た「開いたときに表示」のお知らせだけポップアップにする
+
+**アクセス権限**: 本人のみ（「上記以外の `users/{userId}/**`」のルール）
+
+---
+
 ### `users/{userId}/diary`
 
 > **⚠️ 注意**: このコレクションは旧設計のパスです。実際の日記データはキャラクターごとに管理されており、`users/{userId}/characters/{characterId}/diary` に保存されています。詳細は上記の characters サブコレクションを参照してください。
@@ -779,6 +791,7 @@ Android（`validateGooglePlayReceipt`）のみ書き込むフィールド:
 - **body**: `string` - 2000文字まで
 - **visible**: `boolean` - 公開中か（false は下書き・取り下げ）
 - **sendPush**: `boolean` - 公開したときにプッシュ通知も送るか
+- **popup**: `boolean` - アプリを開いたときにポップアップで出すか（無ければ出さない）
 - **createdAt** / **updatedAt**: `timestamp`
 - **thumbnail**: `map | null` - サムネイル `{url, path}`。横3:縦1（画像は Storage の `announcements/{id}/`）
 - **images**: `array<map>` - 本文の画像 `{url, path}`（6枚まで）。本文の `[画像N]` が N 枚目を指す

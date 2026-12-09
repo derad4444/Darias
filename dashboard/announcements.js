@@ -172,7 +172,7 @@ function renderList() {
       ${a.thumbnail?.url ? `<img class="an-item-thumb" src="${esc(a.thumbnail.url)}" alt="">` : ""}
       <div class="an-item-main">
         <div class="an-meta"><span class="an-kind an-${esc(a.kind)}">${esc(KIND_LABELS[a.kind] || a.kind)}</span>
-          <span>${esc(date)}</span><span>${a.visible ? "公開中" : "非公開"}</span><span>${push}</span>${imgCount ? `<span>🖼 ${imgCount}枚</span>` : ""}</div>
+          <span>${esc(date)}</span><span>${a.visible ? "公開中" : "非公開"}</span><span>${push}</span>${a.popup ? "<span>💬 開いたときに表示</span>" : ""}${imgCount ? `<span>🖼 ${imgCount}枚</span>` : ""}</div>
         <h4>${esc(a.title)}</h4>
         <p class="an-body">${esc(a.body)}</p>
         <div class="an-actions">
@@ -203,6 +203,7 @@ function resetForm() {
   lastCaret = null;
   $("an-form").reset();
   $("an-visible").checked = true;
+  $("an-popup").checked = false;
   $("an-push").checked = false;
   $("an-push").disabled = false;
   $("an-push-note").textContent = PUSH_NOTE;
@@ -222,6 +223,7 @@ function startEdit(id) {
   $("an-title").value = a.title;
   $("an-body").value = a.body;
   $("an-visible").checked = a.visible === true;
+  $("an-popup").checked = a.popup === true;
   $("an-push").checked = a.sendPush === true;
   // 通知は1回だけ。送ったあとは付け直せない
   $("an-push").disabled = !!a.pushSentAt;
@@ -246,6 +248,7 @@ async function onSubmit(e) {
   const body = $("an-body").value.trim();
   const visible = $("an-visible").checked;
   const sendPush = $("an-push").checked;
+  const popup = $("an-popup").checked;
   if (!title) { $("an-status").textContent = "タイトルを入れてください。"; return; }
 
   const current = editingId ? items.find((x) => x.id === editingId) : null;
@@ -260,7 +263,7 @@ async function onSubmit(e) {
     const savedThumb = thumb ? await upload(docRef.id, thumb, "thumb") : null;
     const savedImages = [];
     for (let i = 0; i < images.length; i++) savedImages.push(await upload(docRef.id, images[i], `image${i + 1}`));
-    const data = { kind, title, body, visible, sendPush, thumbnail: savedThumb, images: savedImages, updatedAt: serverTimestamp() };
+    const data = { kind, title, body, visible, sendPush, popup, thumbnail: savedThumb, images: savedImages, updatedAt: serverTimestamp() };
     if (editingId) {
       await updateDoc(docRef, data);
     } else {

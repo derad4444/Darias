@@ -107,7 +107,7 @@ class _AnnouncementListScreenState extends ConsumerState<AnnouncementListScreen>
     final backgroundGradient = ref.watch(backgroundGradientProvider);
     final accentColor = ref.watch(accentColorProvider);
     final textColor = ref.watch(colorSettingsProvider).textColor;
-    final read = ref.watch(readAnnouncementIdsProvider);
+    final state = ref.watch(announcementUserStateProvider).valueOrNull ?? const AnnouncementUserState();
 
     Widget body;
     if (_loading && _page >= _pages.length) {
@@ -127,11 +127,11 @@ class _AnnouncementListScreenState extends ConsumerState<AnnouncementListScreen>
           for (final a in list) ...[
             _AnnouncementTile(
               announcement: a,
-              unread: isAnnouncementUnread(a, read),
+              unread: isAnnouncementUnread(a, state),
               accentColor: accentColor,
               textColor: textColor,
               onTap: () {
-                ref.read(readAnnouncementIdsProvider.notifier).markRead(a.id);
+                markAnnouncementRead(ref, a.id);
                 Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => AnnouncementDetailScreen(announcement: a)),
@@ -474,6 +474,103 @@ class AnnouncementDetailScreen extends ConsumerWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// アプリを開いたときのお知らせのポップアップ（後ろの画面が透けるダイアログ）
+///
+/// サムネイル・種類・日時・タイトル・本文の書き出し。「詳しく見る」で本文を開いて既読にする。
+/// どちらのボタンで閉じても、このお知らせ（とそれより前のポップアップ）は二度と出さない
+Future<void> showAnnouncementPopup(BuildContext context, WidgetRef ref, Announcement a) async {
+  // 出した時点で見たことにする（閉じる前にアプリを落としても、次に開いたときに同じものを出さない）
+  markAnnouncementPopupSeen(ref, a);
+  final openDetail = await showDialog<bool>(
+    context: context,
+    builder: (_) => _AnnouncementPopup(announcement: a),
+  );
+  if (openDetail != true || !context.mounted) return;
+  markAnnouncementRead(ref, a.id);
+  // 本文を閉じるまで待つ（このあとホームが出すデイリーミッションが本文の上に重ならないように）
+  await Navigator.push(context, MaterialPageRoute(builder: (_) => AnnouncementDetailScreen(announcement: a)));
+}
+
+class _AnnouncementPopup extends ConsumerWidget {
+  final Announcement announcement;
+
+  const _AnnouncementPopup({required this.announcement});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accentColor = ref.watch(accentColorProvider);
+    const textColor = Color(0xFF333333);
+    final a = announcement;
+    // 本文の書き出し（画像の印は除く）
+    final preview = a.bodyParts.where((p) => p.text != null).map((p) => p.text!).join('\n').trim();
+
+    return Dialog(
+      backgroundColor: Colors.white,
+      clipBehavior: Clip.antiAlias,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 40),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (a.thumbnailUrl != null)
+            AspectRatio(aspectRatio: kAnnouncementThumbAspect, child: _NetImage(url: a.thumbnailUrl!)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    _KindChip(kind: a.kind, label: a.kindLabel, accentColor: accentColor),
+                    const SizedBox(width: 8),
+                    Text(_formatDate(a.createdAt),
+                        style: TextStyle(fontSize: 12, color: textColor.withValues(alpha: 0.6))),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(a.title,
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: textColor)),
+                if (preview.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    preview,
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, height: 1.6, color: textColor.withValues(alpha: 0.85)),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    style: TextButton.styleFrom(foregroundColor: textColor.withValues(alpha: 0.7)),
+                    child: const Text('閉じる'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    style: FilledButton.styleFrom(backgroundColor: accentColor),
+                    child: const Text('詳しく見る', style: TextStyle(color: Colors.white)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
