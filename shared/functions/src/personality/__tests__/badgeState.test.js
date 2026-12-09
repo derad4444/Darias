@@ -139,6 +139,25 @@ describe('答え直し', () => {
     expect(r2.state.retake).toBeNull();
   });
 
+  test('枠を1つ指定すると、その1問だけで答え直しが終わる（アプリの4段階のバッジ）', () => {
+    const s = fullRound1(-2);
+    const r = answer(s, {source: 'badge', badgeKey: 'r1_energy', slotKey: 'r1_energy_b'}, 2, DAY);
+    expect(r.plan.isRetake).toBe(true);
+    expect(r.plan.slotKey).toBe('r1_energy_b');
+    expect(r.diagnose).toBe(2);
+    expect(r.state.retake).toBeNull();
+    expect(r.state.slots.r1_energy_b.score).toBe(2);
+    expect(r.state.slots.r1_energy_a.score).toBe(-2);
+    expect(computeAxisScores(r.state, 1).energy).toBe(0);
+  });
+
+  test('答えていない枠を指定したら、ふつうに未回答の枠を出す', () => {
+    const s = normalizeState(null);
+    const plan = planQuestion(s, {source: 'badge', badgeKey: 'r1_energy', slotKey: 'r1_energy_a'}, 0, seq());
+    expect(plan.isRetake).toBe(false);
+    expect(badgeOfSlot(plan.slotKey)).toBe('r1_energy');
+  });
+
   test('最後に答えてから180日たつと最初の話題で答え直しを提案する', () => {
     let s = fullRound1(1);
     for (let i = 0; i < 10; i++) s = answer(s, {source: 'opener'}, 1, 0).state;

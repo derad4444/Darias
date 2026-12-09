@@ -7,48 +7,23 @@ class BadgeState {
   /// 答えた枠（キーは `r1_energy_a` の形）
   final Set<String> answeredSlots;
 
-  /// 答え直し中のバッジと、答え直しで答えた枠
-  final String? retakeBadge;
-  final Set<String> retakeAnsweredSlots;
+  /// 1問だけの答え直し中なら、その枠（アプリの4段階のバッジ）
+  final Set<String> retakeSlots;
 
   const BadgeState({
     this.answeredSlots = const {},
-    this.retakeBadge,
-    this.retakeAnsweredSlots = const {},
+    this.retakeSlots = const {},
   });
 
   factory BadgeState.fromMap(Map<String, dynamic>? data) {
     if (data == null) return const BadgeState();
     final slots = (data['slots'] as Map<String, dynamic>?) ?? {};
     final retake = data['retake'] as Map<String, dynamic>?;
-    final retakeAnswers = (retake?['answers'] as Map<String, dynamic>?) ?? {};
     return BadgeState(
       answeredSlots: slots.keys.toSet(),
-      retakeBadge: retake?['badge'] as String?,
-      retakeAnsweredSlots: retakeAnswers.keys.toSet(),
+      retakeSlots: ((retake?['slots'] as List?) ?? const []).whereType<String>().toSet(),
     );
   }
-
-  /// そのバッジで答えた質問の数（0〜2）
-  int progressOf(String badgeKey) =>
-      ['a', 'b'].where((s) => answeredSlots.contains('${badgeKey}_$s')).length;
-
-  bool isBadgeComplete(String badgeKey) => progressOf(badgeKey) >= kQuestionsPerBadge;
-
-  /// その弾で答えた質問の数（0〜10）
-  int answeredCountOfRound(int round) =>
-      badgesOfRound(round).fold(0, (sum, b) => sum + progressOf(b.key));
-
-  bool isRoundComplete(int round) =>
-      answeredCountOfRound(round) >= kBadgeAxes.length * kQuestionsPerBadge;
-
-  /// 答え直し中なら、答え直しで答えた数（0〜1）
-  int retakeProgressOf(String badgeKey) => retakeBadge == badgeKey
-      ? ['a', 'b'].where((s) => retakeAnsweredSlots.contains('${badgeKey}_$s')).length
-      : 0;
-
-  /// 今集めている弾（第1弾が終わったら第2弾）
-  int get currentRound => isRoundComplete(1) ? 2 : 1;
 
   /// 軸ごとの回答数
   Map<String, int> get answeredCountsByAxis {
@@ -66,6 +41,46 @@ class BadgeState {
   /// 次の段階に必要な数（level+1問）に届いた軸の数を返す
   int progressToNextLevel(int level) =>
       answeredCountsByAxis.values.where((c) => c > level).length;
+
+  /// その軸で取れた段階のバッジの数（0〜4。答えた数と同じ）
+  int tierCountOf(String axis) => (answeredCountsByAxis[axis] ?? 0).clamp(0, kBadgeTiers);
+
+  bool isTierBadgeEarned(TierBadge b) => tierCountOf(b.axis) >= b.tier;
+
+  /// その段階のバッジを5つとも取れたか
+  bool isTierComplete(int tier) => kBadgeAxes.every((a) => tierCountOf(a) >= tier);
+
+  /// その段階で取れたバッジの数（0〜5）
+  int earnedCountOfTier(int tier) => kBadgeAxes.where((a) => tierCountOf(a) >= tier).length;
+
+  /// 今集めている段階（1〜4）。全部取れていたら null
+  int? get currentTier {
+    for (var t = 1; t <= kBadgeTiers; t++) {
+      if (!isTierComplete(t)) return t;
+    }
+    return null;
+  }
+
+  /// その段階のバッジを選べるか（ひとつ前の段階がそろってから）
+  bool isTierOpen(int tier) => tier <= 1 || isTierComplete(tier - 1);
+
+  /// 取れた段階のバッジを答え直すときの枠
+  ///
+  /// 軸の答えた枠を第1弾→第2弾、a→b の順に並べ、段階の番号の枠を使う
+  String? retakeSlotOf(TierBadge b) {
+    final slots = [
+      for (final r in [1, 2])
+        for (final s in ['a', 'b'])
+          if (answeredSlots.contains('r${r}_${b.axis}_$s')) 'r${r}_${b.axis}_$s',
+    ];
+    return b.tier <= slots.length ? slots[b.tier - 1] : null;
+  }
+
+  /// その段階のバッジを答え直している途中か
+  bool isTierRetaking(TierBadge b) {
+    final slot = retakeSlotOf(b);
+    return slot != null && retakeSlots.contains(slot);
+  }
 
   /// 成長段階 [level] になるまでに、あと何問答えればよいか（各軸 level 問ずつ必要）
   int questionsToReach(int level) => answeredCountsByAxis.values
@@ -113,10 +128,13 @@ class BadgeQuestion {
 
 /// 返答と一緒に返ってくるバッジの結果
 class BadgeTurnResult {
-  /// 今回の発言で採点が確定したバッジ（無ければ null）
+  /// 今回の発言で採点が確定したバッジ（サーバーのバッジのキー。無ければ null）
   final String? earnedBadgeKey;
   final int earnedProgress;
   final bool earnedIsRetake;
+
+  /// 取れた段階（その軸に答えた数 1〜4）。古いサーバーは返さないので null
+  final int? earnedTier;
 
   /// 続けて出す次の質問
   final BadgeQuestion? nextQuestion;
@@ -128,6 +146,7 @@ class BadgeTurnResult {
     this.earnedBadgeKey,
     this.earnedProgress = 0,
     this.earnedIsRetake = false,
+    this.earnedTier,
     this.nextQuestion,
     this.diagnosed = false,
   });
@@ -140,6 +159,7 @@ class BadgeTurnResult {
       earnedBadgeKey: earned?['badgeKey'] as String?,
       earnedProgress: (earned?['progress'] as num?)?.toInt() ?? 0,
       earnedIsRetake: earned?['isRetake'] as bool? ?? false,
+      earnedTier: (earned?['tier'] as num?)?.toInt(),
       nextQuestion: BadgeQuestion.fromMap(m['nextQuestion']),
       diagnosed: m['diagnosed'] as bool? ?? false,
     );

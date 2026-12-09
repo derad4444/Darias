@@ -18,15 +18,20 @@ exports.startBadgeQuestion = onCall(
       if (!request.auth) {
         throw new HttpsError("unauthenticated", "認証が必要です");
       }
-      const {source, badgeKey} = request.data || {};
+      const {source, badgeKey, slotKey} = request.data || {};
       if (source !== "opener" && source !== "badge") {
         throw new HttpsError("invalid-argument", "source が不正です");
       }
       if (source === "badge" && !BADGES[badgeKey]) {
         throw new HttpsError("invalid-argument", "badgeKey が不正です");
       }
+      // slotKey: 答え直す1問（アプリの4段階のバッジ）。そのバッジの枠だけ受け付ける
+      if (slotKey !== undefined && (typeof slotKey !== "string" ||
+          !/^r[12]_[a-z]+_[ab]$/.test(slotKey) || slotKey.replace(/_[ab]$/, "") !== badgeKey)) {
+        throw new HttpsError("invalid-argument", "slotKey が不正です");
+      }
       try {
-        const question = await startQuestion(request.auth.uid, {source, badgeKey});
+        const question = await startQuestion(request.auth.uid, {source, badgeKey, slotKey});
         console.log(`🏅 バッジ質問 user=${request.auth.uid} source=${source} q=${question?.questionId ?? "なし"}`);
         return {question};
       } catch (e) {

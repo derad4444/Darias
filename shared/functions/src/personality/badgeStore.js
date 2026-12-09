@@ -7,7 +7,7 @@ const {BADGE_QUESTIONS, BADGES, badgeOfSlot} = require('./badgeQuestions');
 const {scoreBadgeConversation, AXIS_RUBRICS, MAX_USER_TEXT, MAX_AI_TEXT} = require('./badgeScoring');
 const {
   normalizeState, isActiveFresh, planQuestion, applyQuestionStart,
-  applyScore, computeAxisScores, badgeProgress,
+  applyScore, computeAxisScores, badgeProgress, answeredCountsByAxis,
 } = require('./badgeState');
 const {diagnoseFromAxisScores} = require('./axisCalculator');
 
@@ -115,6 +115,8 @@ async function handleAnswer(userId, userMessage, openai) {
       round: badge.round,
       isRetake: active.isRetake === true,
       progress: badgeProgress(state, badgeKey),
+      // その軸に答えた数（1〜4）。アプリの4段階のバッジでは、これが取れたバッジの段階
+      tier: answeredCountsByAxis(state)[badge.axis],
     };
   }
 

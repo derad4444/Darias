@@ -119,9 +119,12 @@ function chooseQuestionId(state, slotKey, isRetake, random) {
 function retakeOpenSlots(state) {
   if (!state.retake) return [];
   const answers = state.retake.answers || {};
-  return SLOT_SUFFIXES
-      .map((s) => `${state.retake.badge}_${s}`)
-      .filter((k) => !answers[k]);
+  // retake.slots があればその枠だけ（1問の答え直し。アプリの4段階のバッジ）。
+  // 無ければバッジの2枠とも（古い版のアプリ・半年たった答え直しの提案）
+  const slots = Array.isArray(state.retake.slots) ?
+    state.retake.slots :
+    SLOT_SUFFIXES.map((s) => `${state.retake.badge}_${s}`);
+  return slots.filter((k) => !answers[k]);
 }
 
 /**
@@ -175,21 +178,30 @@ function pickSlot(state, candidates, isRetake, random) {
  * @return {object|null} {slotKey, questionId, isRetake, startRetake, prefix}
  */
 function planQuestion(state, opts, now, random = Math.random) {
-  const {source, badgeKey} = opts;
+  const {source, badgeKey, slotKey: requestedSlot} = opts;
 
-  const build = (slotKey, isRetake, prefixOverride, startRetake = null) => {
+  const build = (slotKey, isRetake, prefixOverride, startRetake = null, retakeSlots = null) => {
     const a = state.assigned[assignKey(slotKey, isRetake)];
     const questionId = a ? a.questionId : chooseQuestionId(state, slotKey, isRetake, random);
     let prefix = prefixOverride || '';
     // 前に出して答えが確定しなかった質問は、前置きを付けて聞き直す
     if (a && a.askCount >= 1 && source !== 'badge') prefix = PREFIX_REASK;
-    return {slotKey, questionId, isRetake, startRetake, prefix};
+    return {slotKey, questionId, isRetake, startRetake, retakeSlots, prefix};
   };
 
   if (source === 'badge') {
     const badge = BADGES[badgeKey];
     if (!badge) return null;
     if (badge.round === 2 && !isRoundComplete(state, 1)) return null;
+    // 答えた枠を1つ指定されたら、その1問だけを答え直す（アプリの4段階のバッジ）
+    if (requestedSlot && badgeOfSlot(requestedSlot) === badgeKey && state.slots[requestedSlot]) {
+      const r = state.retake;
+      const sameRetake = r && r.badge === badgeKey && Array.isArray(r.slots) &&
+        r.slots.length === 1 && r.slots[0] === requestedSlot;
+      return sameRetake ?
+        build(requestedSlot, true, '') :
+        build(requestedSlot, true, '', badgeKey, [requestedSlot]);
+    }
     const open = SLOT_SUFFIXES.map((s) => `${badgeKey}_${s}`).filter((k) => !state.slots[k]);
     if (open.length > 0) return build(pickSlot(state, open, false, random), false);
     // 取得済みのバッジは答え直し
@@ -225,12 +237,16 @@ function planQuestion(state, opts, now, random = Math.random) {
 function applyQuestionStart(state, plan, now) {
   const next = JSON.parse(JSON.stringify(state));
   if (plan.startRetake) {
-    // 別のバッジの答え直しが途中なら、それは捨てて新しく始める
-    if (next.retake && next.retake.badge !== plan.startRetake) {
+    const slotsOf = (r) => JSON.stringify((r && r.slots) || null);
+    const changed = !next.retake || next.retake.badge !== plan.startRetake ||
+      slotsOf(next.retake) !== JSON.stringify(plan.retakeSlots || null);
+    // 別の答え直しが途中なら、それは捨てて新しく始める
+    if (next.retake && changed) {
       for (const s of SLOT_SUFFIXES) delete next.assigned[assignKey(`${next.retake.badge}_${s}`, true)];
     }
-    if (!next.retake || next.retake.badge !== plan.startRetake) {
+    if (changed) {
       next.retake = {badge: plan.startRetake, answers: {}};
+      if (plan.retakeSlots) next.retake.slots = plan.retakeSlots;
     }
   }
   const key = assignKey(plan.slotKey, plan.isRetake);
@@ -341,4 +357,5 @@ module.exports = {
   applyScore,
   computeAxisScores,
   badgeProgress,
+  answeredCountsByAxis,
 };

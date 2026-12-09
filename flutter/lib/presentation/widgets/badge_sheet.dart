@@ -43,7 +43,7 @@ String? nextUnlockLabel(int level) {
 
 /// ホームとキャラクター詳細に置く、バッジの集まり具合のカード
 ///
-/// 今集めている弾の5つのバッジと、それぞれ2問のうち何問答えたかを出す。
+/// 今集めている段階（ブロンズ〜プラチナ）の5つのバッジを出す。1問答えるごとに1つ取れる。
 /// タップするとバッジ一覧（[showBadgeSheet]）を開く。
 class BadgeProgressCard extends ConsumerWidget {
   final Color accentColor;
@@ -70,8 +70,9 @@ class BadgeProgressCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(badgeStateProvider).valueOrNull ?? const BadgeState();
     final level = ref.watch(growthLevelProvider).valueOrNull ?? 0;
-    final round = state.currentRound;
-    final allDone = state.isRoundComplete(2);
+    // 今集めている段階の5つのバッジを出す（全部取れたらプラチナを並べる）
+    final tier = state.currentTier ?? kBadgeTiers;
+    final allDone = state.currentTier == null;
     // 次の成長段階までの数（5問ごとに成長する。同じ軸に続けて答えた分は数えない）
     final answered = kQuestionsPerLevel * level + state.progressToNextLevel(level);
     final total = questionsForNextLevel(level) ?? kMaxGrowthLevel * kQuestionsPerLevel;
@@ -108,10 +109,10 @@ class BadgeProgressCard extends ConsumerWidget {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
-                      for (final badge in badgesOfRound(round))
+                      for (final badge in badgesOfTier(tier))
                         _BadgeMedal(
                           badge: badge,
-                          progress: state.progressOf(badge.key),
+                          earned: state.isTierBadgeEarned(badge),
                           accentColor: accentColor,
                           textColor: textColor,
                           size: 28,
@@ -206,10 +207,10 @@ class BadgeProgressCard extends ConsumerWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  for (final badge in badgesOfRound(round))
+                  for (final badge in badgesOfTier(tier))
                     _BadgeMedal(
                       badge: badge,
-                      progress: state.progressOf(badge.key),
+                      earned: state.isTierBadgeEarned(badge),
                       accentColor: accentColor,
                       textColor: textColor,
                     ),
@@ -223,10 +224,10 @@ class BadgeProgressCard extends ConsumerWidget {
   }
 }
 
-/// バッジ1つの丸いメダルと、2問の進み具合の点
+/// バッジ1つの丸いメダル（段階の色の枠。取れたら塗りつぶす）
 class _BadgeMedal extends StatelessWidget {
-  final BadgeDef badge;
-  final int progress;
+  final TierBadge badge;
+  final bool earned;
   final Color accentColor;
   final Color textColor;
   final double size;
@@ -236,7 +237,7 @@ class _BadgeMedal extends StatelessWidget {
 
   const _BadgeMedal({
     required this.badge,
-    required this.progress,
+    required this.earned,
     required this.accentColor,
     required this.textColor,
     this.size = 40,
@@ -245,50 +246,37 @@ class _BadgeMedal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final complete = progress >= kQuestionsPerBadge;
-    // 第2弾は金の縁で、第1弾より格上に見せる
-    final rimColor = badge.round == 2 ? const Color(0xFFFFB300) : accentColor;
+    final color = badge.color;
+    final rim = size < 32 ? 2.0 : 3.0;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        // 外側の輪が段階の色（プラチナは虹）。取れたら中も塗る
         Container(
           width: size,
           height: size,
+          padding: EdgeInsets.all(rim),
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: complete ? rimColor : Colors.grey.withValues(alpha: 0.18),
-            border: Border.all(
-              color: complete ? Colors.white : rimColor.withValues(alpha: 0.5),
-              width: 2,
+            gradient: earned ? badgeTierGradient(badge.tier) : null,
+            color: earned ? null : color.withValues(alpha: 0.35),
+            boxShadow: earned ? [BoxShadow(color: color.withValues(alpha: 0.45), blurRadius: 6)] : null,
+          ),
+          child: Container(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: earned ? color : const Color(0xFFF1F1F3),
+              border: earned ? Border.all(color: Colors.white, width: 1.5) : null,
             ),
-            boxShadow: complete
-                ? [BoxShadow(color: rimColor.withValues(alpha: 0.45), blurRadius: 6)]
-                : null,
+            child: Icon(
+              badge.icon,
+              size: size * 0.48,
+              color: earned ? Colors.white : color.withValues(alpha: 0.6),
+            ),
           ),
-          child: Icon(
-            badge.icon,
-            size: size * 0.5,
-            color: complete ? Colors.white : rimColor.withValues(alpha: 0.55),
-          ),
-        ),
-        const SizedBox(height: 3),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (int i = 0; i < kQuestionsPerBadge; i++)
-              Container(
-                width: size < 32 ? 4 : 6,
-                height: size < 32 ? 4 : 6,
-                margin: const EdgeInsets.symmetric(horizontal: 1.5),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: i < progress ? rimColor : Colors.grey.withValues(alpha: 0.3),
-                ),
-              ),
-          ],
         ),
         if (showName) ...[
-          const SizedBox(height: 2),
+          const SizedBox(height: 3),
           Text(
             badge.name,
             style: TextStyle(fontSize: 10, color: textColor.withValues(alpha: 0.85)),
@@ -301,7 +289,8 @@ class _BadgeMedal extends StatelessWidget {
 
 /// バッジ一覧を開き、選んだバッジのキーを返す（閉じたら null）
 ///
-/// 背後の画面が見えるボトムシートで出す。第1弾がそろうまで第2弾は選べない。
+/// 背後の画面が見えるボトムシートで出す。ひとつ前の段階がそろうまで次の段階は選べない。
+/// 返すのは段階つきのバッジのキー（`t2_energy` の形。[TierBadge.fromKey] で読む）。
 /// 取得済みのバッジを選ぶと答え直しになる。
 Future<String?> showBadgeSheet(BuildContext context, {required Color accentColor}) {
   return showModalBottomSheet<String>(
@@ -322,7 +311,6 @@ class _BadgeSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(badgeStateProvider).valueOrNull ?? const BadgeState();
-    final round1Done = state.isRoundComplete(1);
     // ほかの画面と同じ背景グラデーションと文字色にする
     final gradient = ref.watch(backgroundGradientProvider);
     final textColor = ref.watch(colorSettingsProvider).textColor;
@@ -362,24 +350,28 @@ class _BadgeSheet extends ConsumerWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              'キャラクターの質問に答えるとバッジが集まります。\n'
-              '第1弾がそろうとあなたの元素が決まり、第2弾がそろうと大人に成長します。',
+              'キャラクターの質問に1問答えるごとにバッジが1つ集まります。\n'
+              'ブロンズの5つで仮の元素が決まり、シルバーで幼少期、ゴールドで少年期、プラチナで大人に成長します。',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: textColor.withValues(alpha: 0.7), height: 1.5),
             ),
-            const SizedBox(height: 16),
-            _RoundHeader(title: '第1弾', done: state.answeredCountOfRound(1), textColor: textColor),
-            for (final b in badgesOfRound(1))
-              _BadgeRow(badge: b, state: state, accentColor: accentColor, enabled: true, textColor: textColor),
-            const SizedBox(height: 16),
-            _RoundHeader(
-              title: '第2弾',
-              done: state.answeredCountOfRound(2),
-              note: round1Done ? null : '第1弾がそろうと挑戦できます',
-              textColor: textColor,
-            ),
-            for (final b in badgesOfRound(2))
-              _BadgeRow(badge: b, state: state, accentColor: accentColor, enabled: round1Done, textColor: textColor),
+            for (var tier = 1; tier <= kBadgeTiers; tier++) ...[
+              const SizedBox(height: 16),
+              _RoundHeader(
+                tier: tier,
+                done: state.earnedCountOfTier(tier),
+                note: state.isTierOpen(tier) ? null : '${kBadgeTierLabels[tier - 2]}がそろうと挑戦できます',
+                textColor: textColor,
+              ),
+              for (final b in badgesOfTier(tier))
+                _BadgeRow(
+                  badge: b,
+                  state: state,
+                  accentColor: accentColor,
+                  enabled: state.isTierOpen(tier),
+                  textColor: textColor,
+                ),
+            ],
           ],
         ),
       ),
@@ -388,21 +380,28 @@ class _BadgeSheet extends ConsumerWidget {
 }
 
 class _RoundHeader extends StatelessWidget {
-  final String title;
+  final int tier;
   final int done;
   final String? note;
   final Color textColor;
 
-  const _RoundHeader({required this.title, required this.done, this.note, required this.textColor});
+  const _RoundHeader({required this.tier, required this.done, this.note, required this.textColor});
 
   @override
   Widget build(BuildContext context) {
-    final total = kBadgeAxes.length * kQuestionsPerBadge;
+    final total = kBadgeAxes.length;
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Row(
         children: [
-          Text(title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: textColor)),
+          Container(
+            width: 12,
+            height: 12,
+            decoration: BoxDecoration(shape: BoxShape.circle, gradient: badgeTierGradient(tier)),
+          ),
+          const SizedBox(width: 6),
+          Text(kBadgeTierLabels[tier - 1],
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: textColor)),
           const SizedBox(width: 8),
           Text('$done / $total', style: TextStyle(fontSize: 13, color: textColor.withValues(alpha: 0.6))),
           const Spacer(),
@@ -415,7 +414,7 @@ class _RoundHeader extends StatelessWidget {
 }
 
 class _BadgeRow extends StatelessWidget {
-  final BadgeDef badge;
+  final TierBadge badge;
   final BadgeState state;
   final Color accentColor;
   final bool enabled;
@@ -431,19 +430,18 @@ class _BadgeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final progress = state.progressOf(badge.key);
-    final complete = progress >= kQuestionsPerBadge;
-    final retaking = state.retakeBadge == badge.key;
+    final complete = state.isTierBadgeEarned(badge);
+    final retaking = state.isTierRetaking(badge);
 
     final String status;
     if (!enabled) {
       status = '';
     } else if (retaking) {
-      status = '答え直し中 ${state.retakeProgressOf(badge.key)} / $kQuestionsPerBadge';
+      status = '答え直し中';
     } else if (complete) {
       status = '答え直す';
     } else {
-      status = '$progress / $kQuestionsPerBadge';
+      status = '';
     }
 
     // 背景のグラデーションの上でも読めるよう、1行ずつ半透明の白いカードに載せる
@@ -463,7 +461,7 @@ class _BadgeRow extends StatelessWidget {
                 children: [
                   _BadgeMedal(
                     badge: badge,
-                    progress: progress,
+                    earned: complete,
                     accentColor: accentColor,
                     textColor: textColor,
                     size: 44,
@@ -503,8 +501,8 @@ class _BadgeRow extends StatelessWidget {
 }
 
 /// 質問に移る前の確認。背後の画面が見えるダイアログで出す
-Future<bool> confirmBadgeTopicChange(BuildContext context, BadgeDef badge, {required bool isRetake}) async {
-  final iconColor = badge.round == 2 ? const Color(0xFFFFB300) : Theme.of(context).colorScheme.primary;
+Future<bool> confirmBadgeTopicChange(BuildContext context, TierBadge badge, {required bool isRetake}) async {
+  final iconColor = badge.color;
   final result = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(

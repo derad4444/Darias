@@ -126,7 +126,7 @@
   - **completedAt**: `timestamp` - 完了日時
   - **failedAt**: `timestamp` - 失敗日時
   - **updatedAt**: `timestamp` - 更新日時
-- **axisScores**: `map` - バッジ診断の回答の点数から算出した5軸スコア（-1.0〜+1.0）。`diagnoseFromAxisScores` が第1弾がそろったとき・第2弾がそろったとき・答え直しが終わったときに書き込む
+- **axisScores**: `map` - バッジ診断の回答の点数から算出した5軸スコア（-1.0〜+1.0）。`diagnoseFromAxisScores` が成長段階が上がったとき（5・10・15・20問）・答え直しが終わったときに書き込む
   - **energy**: `number` - エネルギー軸（正=外向・負=内向）
   - **lifestyle**: `number` - ライフスタイル軸（正=計画的・負=自発的）
   - **relationship**: `number` - 対人関係軸（正=協調・負=独立）

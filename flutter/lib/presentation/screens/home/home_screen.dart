@@ -742,12 +742,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
   /// 選ばれたバッジの質問に、確認してから話題を変える
   Future<void> _askBadgeQuestion(String badgeKey) async {
     if (_isWaitingForReply || !mounted) return;
-    final badge = kBadges[badgeKey];
+    final badge = TierBadge.fromKey(badgeKey);
     if (badge == null) return;
 
     final state = ref.read(badgeStateProvider).valueOrNull ?? const BadgeState();
-    final ok = await confirmBadgeTopicChange(context, badge,
-        isRetake: state.isBadgeComplete(badgeKey));
+    final isRetake = state.isTierBadgeEarned(badge);
+    final ok = await confirmBadgeTopicChange(context, badge, isRetake: isRetake);
     if (!ok || !mounted) return;
 
     setState(() {
@@ -758,7 +758,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     _startLoadingDots();
     final question = await ref
         .read(badgeServiceProvider)
-        .startQuestion(source: 'badge', badgeKey: badgeKey);
+        .startQuestion(
+          source: 'badge',
+          badgeKey: badge.roundKey,
+          // 取れたバッジは、その段階の1問だけを答え直す
+          slotKey: isRetake ? state.retakeSlotOf(badge) : null,
+        );
     _stopLoadingDots();
     if (!mounted) return;
     setState(() {
@@ -1410,15 +1415,13 @@ class _BadgeEarnedNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final def = kBadges[result.earnedBadgeKey]!;
-    final String text;
-    if (result.earnedIsRetake) {
-      text = '${def.label}を答え直しました';
-    } else if (result.earnedProgress >= kQuestionsPerBadge) {
-      text = '${def.label}をゲット！';
-    } else {
-      text = '${def.label}  ${result.earnedProgress} / $kQuestionsPerBadge';
-    }
-    final color = def.round == 2 ? const Color(0xFFFFB300) : accentColor;
+    // 取れた段階（その軸に答えた数）。古いサーバーは返さないので弾と枠の数から出す
+    final tier = (result.earnedTier ?? (def.round - 1) * 2 + result.earnedProgress).clamp(1, kBadgeTiers);
+    final badge = TierBadge(def.axis, tier);
+    final String text = result.earnedIsRetake
+        ? '${badge.name}バッジを答え直しました'
+        : '${badge.label}をゲット！';
+    final color = badge.color;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
       decoration: BoxDecoration(

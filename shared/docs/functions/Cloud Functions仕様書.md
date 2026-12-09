@@ -2,7 +2,7 @@
 
 > DARIAS バックエンドの Cloud Functions 一覧と構成
 
-**最終更新日**: 2026-12-10（使っていなかった公開の `generateBig5Analysis` を削除し、性格解析は `analysis_100` だけを作る（AI1回）。性別の比較を `src/utils/gender.js` に一本化（保存されている「男性」「女性」を英語と比べていて、男性の性格解析が女性として書かれていた・チャットと日記で全員が中性扱いだった））。2026-12-06（運営からのお知らせの通知 `announcementPush`（Firestore トリガー）を追加）。2026-11-30（成長5段階: `generateCharacterReply` に `appVersion` を追加し、送らない古い版には返答でアップデートを1日1回案内する。性格の計算は成長段階が上がったとき。`diagnoseCompatibility` は両者が幼少期（`growthLevel` 2）以上かを確かめる）。2026-11-27（「サブスクリプション管理」の経路を現在の Flutter の実装に合わせた）。2026-11-04（`generateCharacterReply`・`generateDiary`・`generateSixPersonMeeting` のプレミアム判定をサーバーの `isPremiumUser`（`src/utils/subscription.js`）に一本化し、アプリから送られる `isPremium` を使わないようにした。Google Play の通知（RTDN）を受ける `googlePlayNotification`（Pub/Sub）を追加。Google Play API を `subscriptionsv2` に変更。`checkSubscriptionStatus` は Google Play の分を Google に問い合わせて自動更新を反映する。Google Play API の認証を `darias-play` へのなりすましに変更（`src/utils/googlePlay.js`）。2026-10-26: `checkSubscriptionStatus` はユーザー文書がない場合にサブスクリプション側だけ更新する。2026-10-10: 性格タイプ統計 `PersonalityStatsMetadata` の集計は運営ダッシュボードの collector が行う。2026-10-08: パスワード再設定メールを送る `sendPasswordResetMail` を追加。2026-10-07: バッジ診断の `startBadgeQuestion` を追加。`classifyAndExtract` を分類だけにし、`generateCharacterReply` の採点と `badge` を追記。`answerAppQuestion` のアプリガイドを現在の画面・バッジ診断に合わせた）
+**最終更新日**: 2026-12-10（`startBadgeQuestion` に1問だけの答え直しの `slotKey` を追加。返答の `badge.earned` に段階 `tier` を追加。使っていなかった公開の `generateBig5Analysis` を削除し、性格解析は `analysis_100` だけを作る（AI1回）。性別の比較を `src/utils/gender.js` に一本化（保存されている「男性」「女性」を英語と比べていて、男性の性格解析が女性として書かれていた・チャットと日記で全員が中性扱いだった））。2026-12-06（運営からのお知らせの通知 `announcementPush`（Firestore トリガー）を追加）。2026-11-30（成長5段階: `generateCharacterReply` に `appVersion` を追加し、送らない古い版には返答でアップデートを1日1回案内する。性格の計算は成長段階が上がったとき。`diagnoseCompatibility` は両者が幼少期（`growthLevel` 2）以上かを確かめる）。2026-11-27（「サブスクリプション管理」の経路を現在の Flutter の実装に合わせた）。2026-11-04（`generateCharacterReply`・`generateDiary`・`generateSixPersonMeeting` のプレミアム判定をサーバーの `isPremiumUser`（`src/utils/subscription.js`）に一本化し、アプリから送られる `isPremium` を使わないようにした。Google Play の通知（RTDN）を受ける `googlePlayNotification`（Pub/Sub）を追加。Google Play API を `subscriptionsv2` に変更。`checkSubscriptionStatus` は Google Play の分を Google に問い合わせて自動更新を反映する。Google Play API の認証を `darias-play` へのなりすましに変更（`src/utils/googlePlay.js`）。2026-10-26: `checkSubscriptionStatus` はユーザー文書がない場合にサブスクリプション側だけ更新する。2026-10-10: 性格タイプ統計 `PersonalityStatsMetadata` の集計は運営ダッシュボードの collector が行う。2026-10-08: パスワード再設定メールを送る `sendPasswordResetMail` を追加。2026-10-07: バッジ診断の `startBadgeQuestion` を追加。`classifyAndExtract` を分類だけにし、`generateCharacterReply` の採点と `badge` を追記。`answerAppQuestion` のアプリガイドを現在の画面・バッジ診断に合わせた）
 **ランタイム**: Node.js 22
 **関数数**: 29
 
@@ -189,6 +189,7 @@
 |-----------|-----|------|
 | `source` | `string` | `"opener"`（ホームの最初の話題）または `"badge"`（バッジ一覧から選んだ）。それ以外は `invalid-argument` |
 | `badgeKey` | `string` (optional) | `source: "badge"` のとき必須。バッジのキー（例 `r1_energy`）。`badgeQuestions.js` の `BADGES` に無ければ `invalid-argument` |
+| `slotKey` | `string` (optional) | 1問だけ答え直す枠（例 `r1_energy_b`。アプリの4段階のバッジ）。`badgeKey` のバッジの枠でなければ `invalid-argument`。答えた枠なら、その1問だけの答え直しにする |
 
 **返却値:**
 

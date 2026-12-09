@@ -84,11 +84,13 @@ class BadgeService {
   BadgeService(this._functions);
 
   /// [source] は 'opener'（ホームの最初の話題）か 'badge'（バッジ画面から）
-  Future<BadgeQuestion?> startQuestion({required String source, String? badgeKey}) async {
+  /// [slotKey] は1問だけ答え直すときの枠（`r1_energy_b` の形）
+  Future<BadgeQuestion?> startQuestion({required String source, String? badgeKey, String? slotKey}) async {
     try {
       final result = await _functions.httpsCallable('startBadgeQuestion').call<Map<String, dynamic>>({
         'source': source,
         'badgeKey': ?badgeKey,
+        'slotKey': ?slotKey,
       });
       return BadgeQuestion.fromMap(result.data['question']);
     } catch (e) {

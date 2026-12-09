@@ -446,7 +446,7 @@ class _CompatibilityScreenState extends ConsumerState<CompatibilityScreen>
     final friendDetailsAsync = ref.watch(userCharacterDetailsProvider(widget.friend.id));
 
     // confirmedBig5Scores は analysis_level > 0 の場合のみ有効（signup時のデフォルト値と区別）
-    // convertedBig5Scores は第1弾のバッジがそろって性格が決まると生成される
+    // convertedBig5Scores はバッジの質問に答えて性格が決まると生成される
     final myBig5Done = ((myDetails?.analysisLevel ?? 0) > 0 && (myDetails?.confirmedBig5Scores?.isNotEmpty ?? false)) ||
         (myDetails?.convertedBig5Scores?.isNotEmpty ?? false);
     final friendDetails = friendDetailsAsync.valueOrNull;
